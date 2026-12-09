@@ -1,14 +1,9 @@
 using DG.Tweening;
-using System.Collections;
-using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
-using UnityEngine.PlayerLoop;
-using UnityEngine.UIElements;
 
 public class GameManager : MonoBehaviour
 {
-    public static GameManager Instance;
     public static int Rows;
     public static int Cols;
 
@@ -43,7 +38,6 @@ public class GameManager : MonoBehaviour
 
     private void Awake()
     {
-        Instance = this;
 #if UNITY_ANDROID || UNITY_IOS
         Application.targetFrameRate = 60;
 #endif
@@ -144,10 +138,10 @@ public class GameManager : MonoBehaviour
                 } while (_currentlevelData.LockedCells.Contains(new Vector2Int(swapX, swapY)));
                 Cell temp = cells[i, j];
                 cells[i, j] = cells[swapX, swapY];
-                Vector2Int swappedPostion = cells[swapX, swapY].Position;
+                Vector2Int swappedPosition = cells[swapX, swapY].Position;
                 cells[i, j].Position = temp.Position;
                 cells[swapX, swapY] = temp;
-                temp.Position = swappedPostion;
+                temp.Position = swappedPosition;
             }
         }
         shuffleAttempts++;
