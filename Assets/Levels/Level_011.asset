@@ -1,0 +1,47 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 9fe1710532e2f6e4ca3ec4899e116dba, type: 3}
+  m_Name: Level_011
+  m_EditorClassIdentifier: Assembly-CSharp::Level
+  BackGroundColor: {r: 0.9285789, g: 0.9448328, b: 0.95211136, a: 1}
+  TopLeftColor: {r: 0.8810578, g: 0.82593304, b: 1, a: 1}
+  TopRightColor: {r: 0.3552744, g: 0.9712931, b: 0.8969351, a: 1}
+  BottomLeftColor: {r: 0.33725244, g: 0.2022483, b: 0.5271631, a: 1}
+  BottomRightColor: {r: 0, g: 0.33920726, b: 0.30701694, a: 1}
+  Row: 4
+  Col: 4
+  LockedCells:
+  - {x: 0, y: 0}
+  - {x: 0, y: 3}
+  - {x: 2, y: 1}
+  - {x: 3, y: 0}
+  - {x: 3, y: 3}
+  Seed: 347983030
+  RerollOffset: 0
+  Difficulty: 0.332
+  Solution:
+  - {r: 0.33725244, g: 0.20224832, b: 0.5271631, a: 1}
+  - {r: 0.2711422, g: 0.26279476, b: 0.45645002, a: 1}
+  - {r: 0.18556148, g: 0.30593303, b: 0.38377526, a: 1}
+  - {r: 0.00000010783682, g: 0.33920726, b: 0.3070169, a: 1}
+  - {r: 0.506008, g: 0.40513885, b: 0.6834761, a: 1}
+  - {r: 0.42081144, g: 0.45684636, b: 0.62149125, a: 1}
+  - {r: 0.3122065, g: 0.49977627, b: 0.55763584, a: 1}
+  - {r: 0.123430066, g: 0.5364553, b: 0.49092847, a: 1}
+  - {r: 0.6881718, g: 0.6113823, b: 0.8409614, a: 1}
+  - {r: 0.5823275, g: 0.66258126, b: 0.79152226, a: 1}
+  - {r: 0.44922233, g: 0.70765495, b: 0.74077255, a: 1}
+  - {r: 0.23834494, g: 0.7479548, b: 0.6883416, a: 1}
+  - {r: 0.8810578, g: 0.82593304, b: 0.9999999, a: 1}
+  - {r: 0.75337124, g: 0.8791456, b: 0.96637666, a: 1}
+  - {r: 0.59456766, g: 0.9272874, b: 0.93205494, a: 1}
+  - {r: 0.3552745, g: 0.9712931, b: 0.89693505, a: 1}

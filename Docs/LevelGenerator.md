@@ -12,7 +12,7 @@ hücreler; doğru dizilim köşelerden bilinear interpolasyonla hesaplanıyor.
 - Editörde üret → önizle → kaydet, **100 level**.
 - **Seed** ile aynı level'ı tekrar üretebilme.
 - **Doğru çözüm** de asset'e kaydedilsin.
-- Zorluk = grid boyutu (L1 3x3 öğretici → 8x8) + kilitli hücre sayısı + komşu renk kontrastı.
+- Zorluk = grid boyutu (L1–5 3x3 öğretici → 8x8) + kilitli hücre sayısı + komşu renk kontrastı.
 - Çıktı: ScriptableObject. **Minimal tut.**
 
 ---
@@ -69,19 +69,92 @@ Akış (`LevelGenerator.unity`, stage=8, canGeneratorOnce=false):
 
 | Konu | Karar |
 |---|---|
-| Köşeler | 4 köşe **her level'da kilitli** |
+| Köşeler | **3x3'te kilit yok**; 4x4 ve üstünde 4 köşe her zaman kilitli (bkz. Kilit sistemi) |
 | Eşikler | `GeneratorSettings` ScriptableObject asset'i (`Assets/Levels/GeneratorSettings.asset`), Inspector'dan ayarlanır |
 | Shuffle | Her oynayışta rastgele; **mevcut kod değişmez** |
 | Best | Oynanan level numarası başına (`"Best"+levelNum`); **değişmez** |
-| L1 ipucu | **Ayrı iş**, bu plana dahil değil. L1 yalnızca kolay bir 3x3 |
+| L1 ipucu | **Ayrı iş**, bu plana dahil değil. L1–5 yalnızca kolay, kilitsiz 3x3 |
 | Solution | Asset'e kaydedilir. Oyun rengi `Level.GradientColor` ile hesaplar; Validate ikisini karşılaştırır |
 | Arka plan | Yalnızca **açık nötr**; HUD'a dokunulmaz |
 | Reroll | `Level.RerollOffset` alanında saklanır; Generate All mevcut offset'leri okur |
 | Grid şekli | Hep **kare** (3x3 … 8x8) |
-| Zorluk | **Sade:** boyut tablosu + kilit oranı eğrisi + tek kontrast parametresi. Testere dişi yok. 2 kilit deseni: köşeler + simetrik/rastgele ek. Difficulty yalnızca bilgi olarak kaydedilir |
+| Zorluk | **Sade:** boyut tablosu + kilit sistemi (sabit desen + 5x5 ve üstünde serbest hücre oranı denklemi) + tek kontrast parametresi. Testere dişi yok. Rastgele kilit deseni yok. Difficulty yalnızca bilgi olarak kaydedilir |
+| Kilit sistemi | Aşağıdaki **Kilit sistemi** bölümü. `lockRatio` ve rastgele/simetrik ek desen **kaldırıldı** |
+| Renk | Aşağıdaki **Renk** bölümü. Karışım **Oklab**'da (`Level.GradientColor`); bir eksen açıklık, diğer eksen sınırlı ton kayması |
 | Üretici yeri | `Assets/Scripts/Generator/` (runtime assembly) — sahnedeki script çekirdeği çağırabilsin diye. AssetDatabase kodu `#if UNITY_EDITOR` içinde |
 | (b) biçimi | Editör penceresi yerine **generator sahnesi**: `Assets/Scenes/LevelGenerator.unity`, Build Settings'e eklenmez |
 | DefaultLevel | **Yedek** olarak kalır; `_levelList` boşsa `_currentlevelData` kullanılır |
+
+### Boyut tablosu (varsayılan)
+| Boyut | Level'lar |
+|---|---|
+| 3x3 | L1–5 |
+| 4x4 | L6–20 |
+| 5x5 | L21–45 |
+| 6x6 | L46–65 |
+| 7x7 | L66–85 |
+| 8x8 | L86–100 |
+
+### Kilit sistemi
+Koordinatlar `(row, col)`, row 0 = alt satır. Bant ilerlemesi `t = (L − bantBaşı) / (bantSonu − bantBaşı)` (0..1);
+"A → B" sayıları `round(lerp(A, B, t))` ile hesaplanır (yarım yukarı yuvarlanır). Üç katman sırayla uygulanır:
+
+1. **Sabit desen** (boyuta göre, hep aynı; rastgelelik yok):
+
+   | Boyut | Desen |
+   |---|---|
+   | 3x3 | kilit yok |
+   | 4x4 | 4 köşe |
+   | 5x5 | 4 köşe + orta hücre |
+   | 6x6 | 4 köşe |
+   | 7x7 | 4 köşe + orta hücre |
+   | 8x8 | 4 köşe + ortadaki 4 hücreden çapraz 2'si: sol alt `(3,3)` + sağ üst `(4,4)` |
+
+2. **3x3 ve 4x4** (denklem yok, eski kural):
+   - 3x3: kilit yok.
+   - 4x4: 4 köşe + kritik kilit 2 → 0 (`round(lerp(2, 0, t))`), köşe yakını yok.
+
+3. **5x5 ve üstü (L21'den itibaren) — kilit denklemi:**
+   ```
+   P = sabit desen sayısı        (5x5: 5, 6x6: 4, 7x7: 5, 8x8: 6)
+   A = N² − P                    (desen dışındaki hücreler)
+   F = round(A × (s + (1 − s) × t))   serbest hücre, s = 0.75
+   E = A − F                     ek kilit
+   C = round(E × k)              kritik, k = 0.4
+   K = E − C                     köşe yakını
+   ```
+   - K, boyutun izin verdiği maksimuma (`MaxCornerNeighbors`: 5x5 0, 6x6 4, 7x7 8, 8x8 8) ve **çift sayıya** (simetri) indirilir;
+     artan kısım C'ye eklenir. Böylece toplam kilit her zaman `P + E`, serbest hücre her zaman F.
+   - Bant başında (t = 0) F = %75·A, bant sonunda (t = 1) F = A (yalnızca sabit desen kilitli).
+   - Bant başı değerleri (varsayılan): 5x5 L21 K0 C5 F15 · 6x6 L46 K4 C4 F24 · 7x7 L66 K6 C5 F33 · 8x8 L86 K8 C6 F44.
+   - F bant içinde ve bant geçişlerinde **hiç azalmaz** (L20 4x4: 12 → L21: 15; L45: 20 → L46: 24; L65: 32 → L66: 33; L85: 44 → L86: 44). Self-test kontrol eder.
+   - `s` (`FreeRatioStart`) ve `k` (`CriticalShare`) `GeneratorSettings`'ten ayarlanır.
+
+   **Köşe yakını yerleşimi** (K tane, 180° dönme simetrik çiftler halinde, sabit sıra):
+   - Çapraz (6x6): `(1,1)+(N−2,N−2)`, sonra `(1,N−2)+(N−2,1)`.
+   - Yatay+dikey (7x7, 8x8): önce yatay komşular `(0,1)+(N−1,N−2)`, `(0,N−2)+(N−1,1)`, sonra dikey `(1,0)+(N−2,N−1)`, `(1,N−1)+(N−2,0)`.
+   - K = 4 ise 4 köşede aynı tip (iki eksende ayna simetrik); K = 2 veya 6 ise 180° simetrik.
+
+4. **Kritik kilitler:** henüz kilitli olmayan hücreler arasında, **diğer serbest hücrelere** en küçük Oklab ΔE'ye sahip hücre
+   (karışma yalnızca yer değiştirebilen hücreler arasında olur). Açgözlü: birini kilitle, kalan serbest hücrelerle yeniden hesapla.
+   Eşitlikte row-major sırada ilk hücre. Köşe renkleri seçildikten sonra hesaplanır → seed'e bağlı ama deterministik.
+
+- Desen tipi, köşe yakını tipi/maksimumu ve 4x4 kritik sayıları `GeneratorSettings.LockRules` tablosundan (boyut başına bir satır) ayarlanır.
+- **En az 2 serbest hücre** garantisi: toplam kilit `Row*Col − 2`'yi aşmaz.
+
+### Renk
+- **Karışım Oklab'da:** `Level.GradientColor` 4 köşeyi Oklab'a çevirir, bilinear karıştırır, sRGB'ye döner (gamut dışı kanal kırpılır).
+  Oyun ve üretici aynı fonksiyonu kullanır; `Solution` bununla üretilir. Oklab dönüşümleri runtime'da `Assets/Scripts/Oklab.cs`'te.
+- **Köşe seçimi (OkLCh):** seeded olarak bir eksen (yatay ya da dikey) **açıklık** ekseni, diğeri **ton** eksenidir.
+  - Açıklık ekseni: iki uç arasında L düzenli değişir (aynı uçtaki iki köşe aynı L). Aralık `[0.40, 0.92]` içinde.
+  - Ton ekseni: iki uç arasında ton kayar, en fazla `MaxHueSpan` (120°). Aynı uçtaki iki köşe aynı ton.
+  - Chroma tek hedef değer (gamut gerektirirse köşe bazında düşürülür).
+  - **Çamur yasağı:** orta tonda (`L < 0.80`) chroma `MinCornerChroma`'nın altındaki köşe ve kahverengi/zeytin bölgesindeki
+    (ton 30°–120°, `L < 0.65`) köşe reddedilir, aday yeniden örneklenir.
+- **Kontrast** (level 1 → 100, 1 → 0.3): açıklık aralığı `lerp(LightnessSpanHard, LightnessSpanEasy, c)` (0.25 → 0.50),
+  ton aralığı `lerp(HueSpanHard, HueSpanEasy, c)` (60° → 120°). Kolay level'larda geniş fark ve net sıra, zorlarda dar aralık.
+  Grid büyüdükçe komşu adımı eşik altına düşmesin diye aralık, `minPairwiseΔE × (N−1)` kadar gereken minimuma çekilir (üst sınır: ΔL 0.52, Δh 120°).
+- **Tarama (self-test):** her satır ve sütunda açıklık ya da ton (OkLCh) tek yönde değişmeli; bozuk satır/sütunlar raporlanır.
 
 ---
 
@@ -90,7 +163,8 @@ Akış (`LevelGenerator.unity`, stage=8, canGeneratorOnce=false):
 ### Adım (a) — Veri + üretici çekirdeği → **sonra dur**   [Zorluk: Orta]
 1. **`Assets/Scripts/Level.cs`** (yalnızca alan/metot ekleme; dosya ve sınıf adı değişmez → DefaultLevel'ın script GUID'i korunur)
    - Yeni alanlar: `int Seed; int RerollOffset; float Difficulty; List<Color> Solution;` (row-major, row 0 = alt, Row*Col).
-   - `public static Color GradientColor(Level l, int row, int col)` — `SpawnCells`'teki formülün birebir aynısı; Row veya Col = 1 ise bölme yerine lerp 0 (NaN koruması). Oyun ve üretici aynı fonksiyonu kullanır.
+   - `public static Color GradientColor(Level l, int row, int col)` — köşelerden bilinear karışım, **Oklab'da** (bkz. 5. Renk); Row veya Col = 1 ise bölme yerine lerp 0 (NaN koruması). Oyun ve üretici aynı fonksiyonu kullanır.
+   - **`Assets/Scripts/Oklab.cs`** (yeni, runtime static sınıf): sRGB ↔ Oklab/OkLCh dönüşümleri; `Level` ve üretici kullanır.
 2. **`Assets/Scripts/LevelList.cs`** (yeni) — `ScriptableObject { List<Level> Levels; }`
    - **Level seçimi tek yerde:** `public Level GetLevel(int levelNum)`; boş liste → `null`.
    - **L100 sonrası başa dönme yalnızca burada**, açıkça işaretli:
@@ -100,18 +174,22 @@ Akış (`LevelGenerator.unity`, stage=8, canGeneratorOnce=false):
      ```
      `levelNum > Levels.Count` → `WrapAfterLast` ise `((levelNum - 1) % Count)`, değilse son level.
 3. **`Assets/Scripts/Generator/GeneratorSettings.cs`** (yeni ScriptableObject)
-   - Boyut tablosu (varsayılan: L1 3x3, L2–10 4x4, L11–25 5x5, L26–45 6x6, L46–70 7x7, L71–100 8x8).
-   - `lockRatioStart/End` (bant içinde, ör. %50 → %15), `contrastStart/End` (100 level boyunca köşe kontrastı), `minPairwiseDeltaE`, `maxAttempts` (200), açık BG aralığı.
+   - Boyut tablosu (varsayılan: L1–5 3x3, L6–20 4x4, L21–45 5x5, L46–65 6x6, L66–85 7x7, L86–100 8x8).
+   - `LockRules` (boyut başına: sabit desen, köşe yakını tipi + maksimum, denklem kullanımı, 4x4 için kritik start/end), `FreeRatioStart` (s = 0.75), `CriticalShare` (k = 0.4); bkz. Kilit sistemi.
+   - Renk: `contrastStart/End` (100 level boyunca), açıklık/ton aralıkları (kolay/zor), `MaxHueSpan`, chroma, çamur yasağı eşikleri; bkz. Renk.
+   - Doğrulama ve arka plan: `minPairwiseDeltaE`, `maxAttempts` (200), açık BG aralığı.
 4. **`Assets/Scripts/Generator/ColorSortGenerator.cs`** (yeni, saf C# static sınıf; MonoBehaviour ve AssetDatabase yok)
    - `void Fill(Level target, int levelIndex, int baseSeed, GeneratorSettings s)` — `RerollOffset` target'tan okunur.
    - Seed: deterministik integer hash(baseSeed, levelIndex, rerollOffset) (`string.GetHashCode` değil) → `new System.Random(seed)`; kullanılan seed `Level.Seed`'e yazılır. Aynı girdi = aynı level.
-   - **Köşe renkleri:** OkLCh'de seeded örnekleme, açıklığı kontrast parametresine göre. Gamma proje → `Color` sRGB kabul edilir. Oklab yalnızca ΔE için.
+   - **Köşe renkleri:** OkLCh'de seeded örnekleme; bir eksen açıklık, diğer eksen ton (bkz. 5. Renk). Gamma proje → `Color` sRGB kabul edilir.
    - **Doğrulama döngüsü:** `minPairwiseΔE ≥ eşik` (hiçbir iki hücre aynı görünmez). Başarısızsa deneme artar; `maxAttempts` aşılırsa en iyi aday + Console uyarısı.
-   - **Kilitli hücreler:** 4 köşe her zaman + seeded ek desen (simetrik veya rastgele), hedef `lockRatio`'ya kadar. **En az 2 serbest hücre** garantisi. `LockedCells` = Vector2Int(**row, col**).
+   - **Kilitli hücreler:** sabit desen + (5x5+ için denklemle) köşe yakını + kritik kilitler (bkz. 5. Kilit sistemi).
+   - `public static LockPlan GetLockPlan(int levelNumber, GeneratorSettings s)` — P, K, C, F sayıları (renkten bağımsız). **En az 2 serbest hücre** garantisi. `LockedCells` = Vector2Int(**row, col**), sıralı.
+   - `public static HashSet<Vector2Int> PatternCells(int size, int levelNumber, GeneratorSettings s)` — sabit desen + köşe yakını (renkten bağımsız kısım); self-test için.
    - **Background:** açık nötr (seeded hafif ton).
    - `Solution` = `GradientColor` ile doldurulur. `Difficulty` = serbest hücre sayısı ve minΔE'den normalize, yalnızca bilgi.
    - `public static float MinPairwiseDeltaE(Level l)` — sahne bilgi metni ve Validate için.
-5. **`Assets/Editor/GeneratorSelfTest.cs`** — menü `Tools/ColorSort/Run Generator Self-Test`: seed 12345 iki kez aynı sonuç; `Solution.Count == Row*Col`; eşik ihlali yok.
+5. **`Assets/Editor/GeneratorSelfTest.cs`** — menü `Tools/ColorSort/Run Generator Self-Test`: seed 12345 iki kez aynı sonuç; `Solution.Count == Row*Col`; eşik ihlali yok; 3x3'te kilit yok; desen 180° dönme simetrik; kilit sayıları (P, K, C) = plan; F bant içinde ve geçişlerde azalmıyor; varsayılan ayarlarda bant başı/sonu sayıları spesifikasyonla aynı; en az 2 serbest hücre; satır/sütun tek yön taraması; köşelerde çamur yok. Level başına tablo (L, boyut, P, K, C, F, minΔE) Console'a yazılır.
 
 ### Adım (b) — Generator sahnesi → **sonra dur**   [Zorluk: Orta]
 **Sahne: `Assets/Scenes/LevelGenerator.unity`** (Build Settings'e **eklenmez**)
@@ -156,9 +234,9 @@ Akış (`LevelGenerator.unity`, stage=8, canGeneratorOnce=false):
 
 ## 7. Doğrulama
 - **(a) sonrası:** derleme hatası yok; `Tools/ColorSort/Run Generator Self-Test` geçiyor (seed 12345 → aynı level iki kez; `Solution.Count == Row*Col`; minΔE eşik altında level yok); DefaultLevel Inspector'da bozulmadan açılıyor.
-- **(b) sonrası:** LevelGenerator sahnesi Play modunda önizleme Gameplay'deki hücrelerle aynı görünüyor, kilitli hücreler işaretli; bilgi metni doğru; Build Settings'te yalnızca Gameplay var; Generate All iki kez → aynı sonuç; L1 = 3x3, L100 = 8x8; reroll yapılan level'lar Generate All tekrar çalışınca korunuyor; Save → `Assets/Levels/Level_001..100.asset` + `LevelList` dolu; ikinci Save'de `.meta` (GUID) değişikliği yok.
+- **(b) sonrası:** LevelGenerator sahnesi Play modunda önizleme Gameplay'deki hücrelerle aynı görünüyor, kilitli hücreler işaretli; bilgi metni doğru; Build Settings'te yalnızca Gameplay var; Generate All iki kez → aynı sonuç; L1–5 = 3x3 kilitsiz, L100 = 8x8; reroll yapılan level'lar Generate All tekrar çalışınca korunuyor; Save → `Assets/Levels/Level_001..100.asset` + `LevelList` dolu; ikinci Save'de `.meta` (GUID) değişikliği yok.
 - **(c) sonrası:** Play mode, farklı en-boy oranlarında (Game view: 9:16, 9:19.5, iPad 3:4) ve Device Simulator'da çentikli cihazla:
-  - `PlayerPrefs` "Level"=1 → 3x3 ortalı ve dengeli; "Level"=80 → 8x8 Safe Area içinde, HUD/butonla çakışmıyor.
+  - `PlayerPrefs` "Level"=1 → 3x3 ortalı ve dengeli; "Level"=90 → 8x8 Safe Area içinde, HUD/butonla çakışmıyor.
   - Sürükleme her boyutta parmağı takip ediyor; kilitli hücreler sürüklenemiyor.
   - Kazanınca sonraki level yükleniyor; "Level"=101 → Level 1 içeriği (`LevelList.WrapAfterLast`).
   - `_levelList` boşken DefaultLevel ile eski davranış.
