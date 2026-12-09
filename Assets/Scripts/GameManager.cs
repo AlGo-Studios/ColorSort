@@ -112,7 +112,7 @@ public class GameManager : MonoBehaviour
     {
         for (int i = 0; i < Rows; i++)
         {
-            for (int j = 0; j < Rows; j++)
+            for (int j = 0; j < Cols; j++)
             {
                 if (cells[i, j].IsStartTweenPlaying) return;
             }
@@ -121,6 +121,9 @@ public class GameManager : MonoBehaviour
         playStartTween.Kill();
         playStartTween = null;
 
+        int shuffleAttempts = 0;
+        do
+        {
         for (int i = 0; i < Rows; i++)
         {
             for (int j = 0; j < Cols; j++)
@@ -144,6 +147,8 @@ public class GameManager : MonoBehaviour
                 temp.Position = swappedPostion;
             }
         }
+        shuffleAttempts++;
+        } while (IsSolved() && shuffleAttempts < 100);
 
         for (int i = 0; i < Rows; i++)
         {
@@ -186,6 +191,7 @@ public class GameManager : MonoBehaviour
                 canMove = true;
                 CheckWin();
             }
+            return;
         }
 
         if (Input.GetMouseButtonDown(0))
@@ -214,7 +220,8 @@ public class GameManager : MonoBehaviour
             Vector2 offset = mousePos2D - startPos;
             selectedCell.SelectedMove(offset);
         }
-        else if (Input.GetMouseButtonUp(0))
+
+        if (Input.GetMouseButtonUp(0))
         {
             if (selectedCell == null) return;
 
@@ -246,6 +253,19 @@ public class GameManager : MonoBehaviour
         }
     }
 
+    private bool IsSolved()
+    {
+        for (int i = 0; i < Rows; i++)
+        {
+            for (int j = 0; j < Cols; j++)
+            {
+                if (cells[i, j].Color != correctColors[i, j])
+                    return false;
+            }
+        }
+        return true;
+    }
+
     private void CheckWin()
     {
         for (int i = 0; i < Rows; i++)
@@ -265,6 +285,7 @@ public class GameManager : MonoBehaviour
         PlayerPrefs.SetInt("Best" + levelNum.ToString(), bestNum);
         _bestText.text = bestNum.ToString();
         PlayerPrefs.SetInt("Level", levelNum + 1);
+        PlayerPrefs.Save();
 
         _nextButtonTransform.gameObject.SetActive(true);
         playNextTween = _nextButtonTransform
