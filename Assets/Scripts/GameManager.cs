@@ -44,6 +44,9 @@ public class GameManager : MonoBehaviour
     private void Awake()
     {
         Instance = this;
+#if UNITY_ANDROID || UNITY_IOS
+        Application.targetFrameRate = 60;
+#endif
         hasGameFinished = false;
         canMove = false;
         canStartClicking = false;
