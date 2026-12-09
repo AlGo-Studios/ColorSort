@@ -123,15 +123,16 @@ Koordinatlar `(row, col)`, row 0 = alt satır. Bant ilerlemesi `t = (L − bantB
    C = round(E × k)              kritik, k = 0.4
    K = E − C                     köşe yakını
    ```
-   - K, boyutun izin verdiği maksimuma (`MaxCornerNeighbors`: 5x5 0, 6x6 4, 7x7 8, 8x8 8) ve **çift sayıya** (simetri) indirilir;
+   - K, boyutun izin verdiği maksimuma (`MaxCornerNeighbors`: 5x5 4, 6x6 4, 7x7 8, 8x8 8) ve **çift sayıya** (simetri) indirilir;
      artan kısım C'ye eklenir. Böylece toplam kilit her zaman `P + E`, serbest hücre her zaman F.
    - Bant başında (t = 0) F = %75·A, bant sonunda (t = 1) F = A (yalnızca sabit desen kilitli).
-   - Bant başı değerleri (varsayılan): 5x5 L21 K0 C5 F15 · 6x6 L46 K4 C4 F24 · 7x7 L66 K6 C5 F33 · 8x8 L86 K8 C6 F44.
+   - Bant başı değerleri (varsayılan): 5x5 L21 K2 C3 F15 · 6x6 L46 K4 C4 F24 · 7x7 L66 K6 C5 F33 · 8x8 L86 K8 C6 F44.
+     5x5'te K = 2 L21–32 boyunca kalır, L33'ten itibaren 0 (E ≤ 2 olunca hepsi kritik).
    - F bant içinde ve bant geçişlerinde **hiç azalmaz** (L20 4x4: 12 → L21: 15; L45: 20 → L46: 24; L65: 32 → L66: 33; L85: 44 → L86: 44). Self-test kontrol eder.
    - `s` (`FreeRatioStart`) ve `k` (`CriticalShare`) `GeneratorSettings`'ten ayarlanır.
 
    **Köşe yakını yerleşimi** (K tane, 180° dönme simetrik çiftler halinde, sabit sıra):
-   - Çapraz (6x6): `(1,1)+(N−2,N−2)`, sonra `(1,N−2)+(N−2,1)`.
+   - Çapraz (5x5, 6x6): `(1,1)+(N−2,N−2)`, sonra `(1,N−2)+(N−2,1)`.
    - Yatay+dikey (7x7, 8x8): önce yatay komşular `(0,1)+(N−1,N−2)`, `(0,N−2)+(N−1,1)`, sonra dikey `(1,0)+(N−2,N−1)`, `(1,N−1)+(N−2,0)`.
    - K = 4 ise 4 köşede aynı tip (iki eksende ayna simetrik); K = 2 veya 6 ise 180° simetrik.
 
@@ -150,7 +151,7 @@ Koordinatlar `(row, col)`, row 0 = alt satır. Bant ilerlemesi `t = (L − bantB
   - Ton ekseni: iki uç arasında ton kayar, en fazla `MaxHueSpan` (120°). Aynı uçtaki iki köşe aynı ton.
   - Chroma tek hedef değer (gamut gerektirirse köşe bazında düşürülür).
   - **Çamur yasağı:** orta tonda (`L < 0.80`) chroma `MinCornerChroma`'nın altındaki köşe ve kahverengi/zeytin bölgesindeki
-    (ton 30°–120°, `L < 0.65`) köşe reddedilir, aday yeniden örneklenir.
+    (ton 40°–115°, `L < 0.65`) köşe reddedilir, aday yeniden örneklenir.
 - **Kontrast** (level 1 → 100, 1 → 0.3): açıklık aralığı `lerp(LightnessSpanHard, LightnessSpanEasy, c)` (0.25 → 0.50),
   ton aralığı `lerp(HueSpanHard, HueSpanEasy, c)` (60° → 120°). Kolay level'larda geniş fark ve net sıra, zorlarda dar aralık.
   Grid büyüdükçe komşu adımı eşik altına düşmesin diye aralık, `minPairwiseΔE × (N−1)` kadar gereken minimuma çekilir (üst sınır: ΔL 0.52, Δh 120°).
@@ -240,3 +241,31 @@ Koordinatlar `(row, col)`, row 0 = alt satır. Bant ilerlemesi `t = (L − bantB
   - Sürükleme her boyutta parmağı takip ediyor; kilitli hücreler sürüklenemiyor.
   - Kazanınca sonraki level yükleniyor; "Level"=101 → Level 1 içeriği (`LevelList.WrapAfterLast`).
   - `_levelList` boşken DefaultLevel ile eski davranış.
+
+---
+
+## 8. Karar gerekçeleri
+- **3x3 kilitsiz:** Küçük grid, öğretici aşama; çözüm başta gösterildiği için kilide gerek yok, oyuncu kuralı serbestçe öğrenir.
+- **Boyut tablosu (3x3 L1–5, 4x4 L6–20, 5x5 L21–45, 6x6 L46–65, 7x7 L66–85, 8x8 L86–100):** Oyunun başı bilinçli olarak
+  kolay ve uzun tutuldu; mobil oyuncuyu ilk level'larda kaybetmemek için zorluk yavaş açılır.
+- **Tam lineer değil:** Küçük grid'ler serbest hücre sayısını doğal olarak sınırlar (3x3'te en fazla 9). Hedef, 100 level boyunca
+  tek bir doğru değil; her bant içinde düzgün ve **hiç azalmayan** serbest hücre artışı.
+- **Kilit denklemi, s = 0.75:** Bant başında desen dışı hücrelerin %75'i serbest; bu değer, bant geçişlerinde serbest hücre
+  sayısı azalmasın diye seçildi (L20→21: 12→15, L45→46: 20→24, L65→66: 32→33, L85→86: 44→44). **k = 0.4:** ek kilitlerin
+  %40'ı kritik; kalanı öngörülebilir köşe yakını kilitlere gider.
+- **Sabit desenler:** Oyuncu kilitleri öngörebilsin, level'lar rastgele görünmesin; simetri de düzenli görünüm sağlar.
+- **Kritik kilit = en düşük ΔE:** Oyuncuya en çok zorlandığı yerde, yani birbirine en çok benzeyen hücrelerde yardım edilir.
+- **Oklab karışımı:** RGB karışımı zıt renkler arasında çamur/gri ara tonlar üretiyordu; Oklab algısal olarak düzgün ve doygun geçiş verir.
+- **Köşe yapısı (bir eksen açıklık, bir eksen ton ≤ 120°):** Kolay gradyan, sırası okunabilen gradyandır. Açıklık bir yönde,
+  ton diğer yönde tek yönlü değişince her hücrenin yeri tahmin edilebilir; 120° üstü ton kayması sırayı belirsizleştirir.
+- **7x7/8x8'de kontrast sınırda:** Komşu hücrelerin minΔE eşiğinin (3.0) üstünde kalması için ton farkı 120° sınırına,
+  açıklık farkı ~0.30'a dayanır; renk aralığı daha fazla daraltılamaz. Bu boyutlarda zorluk renkten değil kilit denkleminden
+  (serbest hücre sayısı) gelir.
+
+## 9. Yapılacaklar
+- [ ] **L1 öğretici ipucu** (ayrı iş; bu plana dahil değil).
+- [ ] **Şirket adı / package name / bundle ID** belirlenip Player Settings'e girilecek.
+- [ ] **Keystore** (Android imzalama) oluşturulup güvenli yerde saklanacak.
+- [ ] **Web template ölçekleme** (WebGL sayfasında oyun alanının doğru ölçeklenmesi).
+- [ ] Gelecekte **genel (çok oyunlu) generator altyapısı**: şimdilik bilinçli olarak yok (bkz. Bilinçli olarak yapılmayanlar).
+- [ ] **100 level'ın gözle kontrolü:** renk/desen olarak tekrara düşüp düşmediğine bakılacak.

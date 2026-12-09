@@ -78,7 +78,7 @@ public class GeneratorSettings : ScriptableObject
     {
         new LockRule(3, FixedLockPattern.None, CornerNeighborKind.Diagonal, 0, false, 0, 0),
         new LockRule(4, FixedLockPattern.Corners, CornerNeighborKind.Diagonal, 0, false, 2, 0),
-        new LockRule(5, FixedLockPattern.CornersAndCenter, CornerNeighborKind.Diagonal, 0, true, 0, 0),
+        new LockRule(5, FixedLockPattern.CornersAndCenter, CornerNeighborKind.Diagonal, 4, true, 0, 0),
         new LockRule(6, FixedLockPattern.Corners, CornerNeighborKind.Diagonal, 4, true, 0, 0),
         new LockRule(7, FixedLockPattern.CornersAndCenter, CornerNeighborKind.Orthogonal, 8, true, 0, 0),
         new LockRule(8, FixedLockPattern.CornersAndCenterDiagonal, CornerNeighborKind.Orthogonal, 8, true, 0, 0),
