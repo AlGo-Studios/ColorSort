@@ -7,6 +7,8 @@ public class GameManager : MonoBehaviour
     public static int Rows;
     public static int Cols;
 
+    [SerializeField] private LevelList _levelList;
+    [Tooltip("Yedek: _levelList boş/atanmamışsa kullanılır.")]
     [SerializeField] private Level _currentlevelData;
     [SerializeField] private TMP_Text _levelText;
     [SerializeField] private TMP_Text _movesText;
@@ -15,6 +17,9 @@ public class GameManager : MonoBehaviour
     [SerializeField] private Transform _gridParent;
     [SerializeField] private Transform _nextButtonTransform;
     [SerializeField] private Cell _cellPrefab;
+    [Tooltip("Grid'in sığdırılacağı UI alanı (SafeArea altında). Boşsa GridParent'ın sahnedeki konum/ölçeği kullanılır.")]
+    [SerializeField] private RectTransform _gridArea;
+    [SerializeField, Range(0f, 0.5f)] private float _padding = 0.05f;
 
 
     private int levelNum;
@@ -36,6 +41,9 @@ public class GameManager : MonoBehaviour
     private Cell movedCell;
     private Vector2 startPos;
 
+    private Rect lastSafeArea;
+    private Vector2Int lastScreenSize;
+
     private void Awake()
     {
 #if UNITY_ANDROID || UNITY_IOS
@@ -49,10 +57,14 @@ public class GameManager : MonoBehaviour
 
     private void Start()
     {
+        levelNum = PlayerPrefs.GetInt("Level", 1);
+
+        Level listLevel = _levelList != null ? _levelList.GetLevel(levelNum) : null;
+        if (listLevel != null) _currentlevelData = listLevel;
+
         Rows = _currentlevelData.Row;
         Cols = _currentlevelData.Col;
 
-        levelNum = PlayerPrefs.GetInt("Level", 1);
         moveNum = 0;
         bestNum = PlayerPrefs.GetInt("Best" + levelNum.ToString(), 0);
         _levelText.text = levelNum.ToString();
@@ -67,7 +79,42 @@ public class GameManager : MonoBehaviour
             .SetLoops(-1, LoopType.Yoyo);
         playStartTween.Play();
 
+        LayoutGrid();
         SpawnCells();
+    }
+
+    /// <summary>Grid'i _gridArea'ya sığdırıp ortalar; hücreler GridParent'ın local uzayında (col, row) konumunda kalır.</summary>
+    private void LayoutGrid()
+    {
+        lastSafeArea = Screen.safeArea;
+        lastScreenSize = new Vector2Int(Screen.width, Screen.height);
+
+        if (_gridArea == null) return; // geri uyum: sahnedeki sabit konum/ölçek
+
+        // Canvas Screen Space – Camera ve aynı ortografik kamera: köşeler doğrudan dünya koordinatı.
+        Canvas.ForceUpdateCanvases();
+        var corners = new Vector3[4];
+        _gridArea.GetWorldCorners(corners); // 0 = sol alt, 2 = sağ üst
+        Vector3 center = (corners[0] + corners[2]) * 0.5f;
+        float w = corners[2].x - corners[0].x;
+        float h = corners[2].y - corners[0].y;
+        if (w <= 0f || h <= 0f) return;
+
+        float cellSize = Mathf.Min(w / Cols, h / Rows) * (1f - _padding);
+        _gridParent.localScale = Vector3.one * cellSize;
+        _gridParent.position = new Vector3(
+            center.x - (Cols - 1) * 0.5f * cellSize,
+            center.y - (Rows - 1) * 0.5f * cellSize,
+            _gridParent.position.z);
+    }
+
+    private void LateUpdate()
+    {
+        // Ekran / safe area değişince yeniden yerleşim; sürükleme sırasında ertelenir.
+        if (selectedCell != null) return;
+        if (Screen.safeArea != lastSafeArea
+            || Screen.width != lastScreenSize.x || Screen.height != lastScreenSize.y)
+            LayoutGrid();
     }
 
     private void SpawnCells()
@@ -81,23 +128,7 @@ public class GameManager : MonoBehaviour
         {
             for (int y = 0; y < Cols; y++)
             {
-                float xLerp = (float)y / (Cols - 1);
-                float yLerp = (float)x / (Rows - 1);
-                Color leftColor = Color.Lerp(
-                    _currentlevelData.BottomLeftColor,
-                    _currentlevelData.TopLeftColor,
-                    yLerp
-                    );
-                Color rightColor = Color.Lerp(
-                    _currentlevelData.BottomRightColor,
-                    _currentlevelData.TopRightColor,
-                    yLerp
-                    );
-                Color currentColor = Color.Lerp(
-                    leftColor,
-                    rightColor,
-                    xLerp
-                    );
+                Color currentColor = Level.GradientColor(_currentlevelData, x, y);
                 correctColors[x, y] = currentColor;
                 cells[x, y] = Instantiate(_cellPrefab, _gridParent);
                 cells[x, y].Init(currentColor, y, x);
@@ -215,7 +246,8 @@ public class GameManager : MonoBehaviour
             Vector3 mousePos = Camera.main.ScreenToWorldPoint(Input.mousePosition);
             Vector2 mousePos2D = new Vector2(mousePos.x, mousePos.y);
             Vector2 offset = mousePos2D - startPos;
-            selectedCell.SelectedMove(offset);
+            // Offset dünya biriminde; hücre GridParent'ın local uzayında hareket eder.
+            selectedCell.SelectedMove(offset / _gridParent.localScale.x);
         }
 
         if (Input.GetMouseButtonUp(0))
