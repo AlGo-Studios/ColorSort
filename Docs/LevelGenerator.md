@@ -262,7 +262,108 @@ Koordinatlar `(row, col)`, row 0 = alt satır. Bant ilerlemesi `t = (L − bantB
   açıklık farkı ~0.30'a dayanır; renk aralığı daha fazla daraltılamaz. Bu boyutlarda zorluk renkten değil kilit denkleminden
   (serbest hücre sayısı) gelir.
 
-## 9. Yapılacaklar
+## 9. Bulunan sorunlar ve gözlemler
+
+Her madde: **Görülen** · **Nasıl fark edildi** · **Sebep** · **Durum** · (çözüldüyse) **Çözüm**.
+
+### Çözülenler
+
+**1. 3x3 renkleri kötüydü**
+- Görülen: Köşeler birbiriyle uyumsuzdu (soluk pembe, turkuaz, mavi, kahverengi); ortadaki hücreler gri-mavi çamurdu.
+- Nasıl fark edildi: Ekran görüntüsüyle.
+- Sebep: Renkler RGB'de karıştırılıyordu ve köşeler birbirinden bağımsız, rastgele seçiliyordu.
+- Durum: **Çözüldü**.
+- Çözüm: Oklab karışımı (`Level.GradientColor`) + köşe kuralları: bir eksen açıklık, bir eksen ton (≤ 120°), çamur reddi (bkz. 5. Renk).
+
+**2. Kilit sayısı bant içinde ani sıçrıyordu**
+- Görülen: Kilit oranı bir level'dan diğerine birden değişiyordu (ör. L55 → L56: %28 → %14).
+- Nasıl fark edildi: Self-test'in level başına kilit tablosundan.
+- Sebep: Köşe yakını kilitler 4'erli gruplar halinde kalkıyordu.
+- Durum: **Çözüldü**.
+- Çözüm: Kilit denklemi (s = 0.75, k = 0.4); serbest hücre sayısı bant içinde ve geçişlerde azalmıyor (bkz. 5. Kilit sistemi).
+
+**3. Kilitler rastgele yerlerdeydi**
+- Görülen: Kilitli hücrelerin yeri bir düzen izlemiyordu; oyuncu neden orada olduklarını anlamlandıramıyordu.
+- Nasıl fark edildi: Generator sahnesinde gözle.
+- Sebep: Ek kilitler rastgele/simetrik desenle seçiliyordu.
+- Durum: **Çözüldü**.
+- Çözüm: Boyuta göre sabit desenler + köşe yakını çiftler + en küçük ΔE'ye göre kritik kilitler.
+
+**4. Alata font atlası her çalıştırmada değişiyordu**
+- Görülen: Alata font asset'i, her Play'den sonra git'te değişmiş görünüyordu.
+- Nasıl fark edildi: `git status` ile.
+- Sebep: TMP dinamik atlası, kullanılan karakterleri çalışma anında ekliyordu.
+- Durum: **Çözüldü**.
+- Çözüm: Kullanılan karakterler atlasa eklendi ve commit'lendi.
+
+### Açık
+
+**5. Gradyan hep soldan sağa görünüyor**
+- Görülen: Gradyan tek yönlü (soldan sağa) algılanıyor. Açıklık ekseni baskın; doygunluk düşünce ton ekseni zayıf kalıyor.
+- Nasıl fark edildi: Gözle. Self-test ve satır/sütun taraması bunu yakalamadı: ikisi de yalnızca tek yönlü değişimi ve minΔE'yi ölçüyor, eksenler arasındaki dengeyi ölçmüyor.
+- Ölçüm (100 kayıtlı level, Oklab ΔE): Açıklık ekseni 46 level'da yatay, 54'ünde dikey; yani her zaman yatay değil. Asıl sorun
+  dengesizlik: güçlü eksenin ortalama komşu adımı zayıf eksenin ortanca **2.36 katı**. Oran 100 level'ın tamamında 1.4'ün üstünde
+  (L1 2.89, L96 1.45). Köşelerdeki en düşük chroma 0.04–0.07.
+- Sebep: Ton ekseni sabit chroma üzerinde bir yay; 120° sınırında bile ΔE'si açıklık ekseninin gerisinde kalıyor.
+- Durum: **Açık**.
+- Planlanan çözüm (ayrı plan): Merkez renk + Oklab'da eşit uzunlukta iki dik yön vektörü (köşeler = merkez ± v1/2 ± v2/2)
+  + yönelim çeşitliliği (düz / çapraz). Not: bu modelde her hücrenin en yakın komşu ΔE'si eşit olur; kritik kilitlerin
+  "en küçük ΔE" kuralı eşitliğe düşer, o kural da birlikte değişmelidir.
+
+**6. Kritik kilitler renklerin sıkıştığı bölgede kümelenebiliyor**
+- Görülen: L86'da 6 kritik kilidin 5'i üst iki satırda (row 6–7). Köşe yakını kilitlerle birlikte sol üst köşede yoğun bir blok oluşuyor.
+- Nasıl fark edildi: Generator sahnesinde gözle; asset'teki `LockedCells` ile doğrulandı.
+- Sebep: Açgözlü seçim, en küçük ΔE'nin olduğu bölgeyi (ton ekseninin sıkıştığı taraf) art arda seçiyor.
+- Durum: **Açık**. Gözle değerlendirilecek; gerekirse "yan yana kritik kilit olmasın" kuralı eklenecek.
+
+**7. Next ile sahne yeniden yüklenince DOTween uyarıları çıkabilir**
+- Görülen: Sahne yeniden yüklenirken DOTween "target destroyed" uyarıları (safe mode yakalıyor).
+- Nasıl fark edildi: (c) testinde, Console'da. Uyarılar, Play'e basılmadan sahne yeniden yüklendiğinde (Play butonunun sonsuz tween'i
+  açıkken) görüldü; normal Next akışında çıkıp çıkmadığı doğrulanmadı.
+- Sebep: Tween'ler hedef objeye `SetLink` ile bağlı değil; obje yok olunca tween yaşamaya devam ediyor.
+- Durum: **Açık**. Elle oynanarak doğrulanacak; gerekirse tween'lere `SetLink(gameObject)` eklenecek.
+
+**8. Gerçek girdi ve diğer ekran oranları test edilmedi**
+- Görülen: (c) testinde sürükleme ve kazanma, `GameManager`'ın kullandığı aynı çağrı ve hesapla doğrulandı; gerçek parmak/fare girdisi kullanılmadı.
+  Yalnızca 1125x2436 ekran oranı denendi.
+- Nasıl fark edildi: Test kapsamı gözden geçirilirken.
+- Sebep: Unity MCP eski Input API'sine sahte dokunma gönderemiyor.
+- Durum: **Açık**. Elle oynanacak; iPad 3:4, 9:16 ve çentikli cihaz (Device Simulator) denenecek.
+
+**9. Oyuncu hangi hücrenin doğru yerde olduğunu göremiyor**
+- Görülen: Oyun sırasında doğru yerdeki hücreler belli değil; oyuncu yalnızca bitince anlıyor.
+- Nasıl fark edildi: Oynarken gözle.
+- Sebep: Mevcut tasarımda doğru hücre geri bildirimi yok.
+- Durum: **Açık**. Tasarım kararı bekliyor (ipucu butonu / çözüme göz atma / doğru hücre işareti).
+
+**10. 100 level'ın tekrara düşme riski**
+- Görülen: 100 level aynı renk yapısını kullanıyor (bir eksen açıklık, bir eksen ton).
+- Nasıl fark edildi: Generator sahnesinde level'lar arasında gezerken.
+- Sebep: Tek bir köşe modeli var; ton ailesi ve yönelim için çeşitlilik kuralı yok.
+- Durum: **Açık**. Madde 5'in planı (yönelim ve ton ailesi çeşitliliği) ve genel bakış ekranı ile ele alınacak.
+
+### Bilinen sınırlar
+
+**11. 7x7/8x8'de kontrast parametresi etkisiz**
+- Görülen: Kontrast eğrisini değiştirmek büyük gridlerde renkleri değiştirmiyor.
+- Sebep: Komşu adım minΔE eşiğinin (3.0) altına düşmesin diye aralık gereken minimuma çekiliyor; renkler zaten eşik sınırında.
+- Durum: **Bilinen sınır**. Bu boyutlarda zorluk kilit denkleminden (serbest hücre sayısı) geliyor (bkz. 8. Karar gerekçeleri).
+
+**12. Açık uçta doygunluk düşüyor**
+- Görülen: Açık mavi ve pembe köşeler beklenenden soluk.
+- Sebep: sRGB gamutu yüksek açıklıkta bu tonlar için yüksek chroma'ya izin vermiyor; `FromOklchInGamut` chroma'yı düşürüyor.
+- Durum: **Bilinen sınır**.
+
+**13. 3x3'te kilit yok; oyuncu gradyanı ayna simetriğiyle kurabilir**
+- Görülen: Kilit olmadığı için ayna görüntüsü (ör. soldan sağa ters) dizilim de "düzgün gradyan" gibi görünür.
+- Sebep: Bilinçli karar (3x3 öğretici, kilitsiz).
+- Durum: **Bilinen sınır**. Çözüm başta gösterildiği için risk düşük kabul edildi.
+
+### Genel ders
+Sayısal testler (minΔE, satır/sütun taraması) geçse bile görsel sorunlar kalabiliyor; testler yalnızca ölçtükleri şeyi yakalıyor.
+Renk kalitesi gözle değerlendirilmeli → 100 level'ı tek ekranda gösteren **genel bakış ekranı** planlandı.
+
+## 10. Yapılacaklar
 - [ ] **L1 öğretici ipucu** (ayrı iş; bu plana dahil değil).
 - [ ] **Şirket adı / package name / bundle ID** belirlenip Player Settings'e girilecek.
 - [ ] **Keystore** (Android imzalama) oluşturulup güvenli yerde saklanacak.
