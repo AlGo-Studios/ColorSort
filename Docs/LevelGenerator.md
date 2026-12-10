@@ -305,16 +305,16 @@ Her madde: **Görülen** · **Nasıl fark edildi** · **Sebep** · **Durum** · 
   dengesizlik: güçlü eksenin ortalama komşu adımı zayıf eksenin ortanca **2.36 katı**. Oran 100 level'ın tamamında 1.4'ün üstünde
   (L1 2.89, L96 1.45). Köşelerdeki en düşük chroma 0.04–0.07.
 - Sebep: Ton ekseni sabit chroma üzerinde bir yay; 120° sınırında bile ΔE'si açıklık ekseninin gerisinde kalıyor.
-- Durum: **Açık**.
-- Planlanan çözüm (ayrı plan): Merkez renk + Oklab'da eşit uzunlukta iki dik yön vektörü (köşeler = merkez ± v1/2 ± v2/2)
-  + yönelim çeşitliliği (düz / çapraz). Not: bu modelde her hücrenin en yakın komşu ΔE'si eşit olur; kritik kilitlerin
-  "en küçük ΔE" kuralı eşitliğe düşer, o kural da birlikte değişmelidir.
+- Durum: **Açık** → çözümü **11. Renk sistemi v2** planında.
+- Planlanan çözüm: Merkez renk + Oklab'da birbirine dik iki yön vektörü (köşeler = merkez ± v1/2 ± v2/2)
+  + yönelim çeşitliliği (düz / çapraz). Bu modelde her hücrenin en yakın komşu ΔE'si eşit olur; bu yüzden kritik kilit
+  kuralı da değişiyor (bkz. madde 6).
 
 **6. Kritik kilitler renklerin sıkıştığı bölgede kümelenebiliyor**
 - Görülen: L86'da 6 kritik kilidin 5'i üst iki satırda (row 6–7). Köşe yakını kilitlerle birlikte sol üst köşede yoğun bir blok oluşuyor.
 - Nasıl fark edildi: Generator sahnesinde gözle; asset'teki `LockedCells` ile doğrulandı.
 - Sebep: Açgözlü seçim, en küçük ΔE'nin olduğu bölgeyi (ton ekseninin sıkıştığı taraf) art arda seçiyor.
-- Durum: **Açık**. Gözle değerlendirilecek; gerekirse "yan yana kritik kilit olmasın" kuralı eklenecek.
+- Durum: **Açık** → 11. Renk sistemi v2'de kural değişiyor: kritik kilit = mevcut kilitlere en uzak serbest hücre + 180° simetrik eşi.
 
 **7. Next ile sahne yeniden yüklenince DOTween uyarıları çıkabilir**
 - Görülen: Sahne yeniden yüklenirken DOTween "target destroyed" uyarıları (safe mode yakalıyor).
@@ -340,7 +340,7 @@ Her madde: **Görülen** · **Nasıl fark edildi** · **Sebep** · **Durum** · 
 - Görülen: 100 level aynı renk yapısını kullanıyor (bir eksen açıklık, bir eksen ton).
 - Nasıl fark edildi: Generator sahnesinde level'lar arasında gezerken.
 - Sebep: Tek bir köşe modeli var; ton ailesi ve yönelim için çeşitlilik kuralı yok.
-- Durum: **Açık**. Madde 5'in planı (yönelim ve ton ailesi çeşitliliği) ve genel bakış ekranı ile ele alınacak.
+- Durum: **Açık** → 11. Renk sistemi v2: ton ailesi altın açıyla (level numarasından), yönelim seed'den; genel bakış ekranıyla gözle kontrol.
 
 ### Bilinen sınırlar
 
@@ -370,3 +370,66 @@ Renk kalitesi gözle değerlendirilmeli → 100 level'ı tek ekranda gösteren *
 - [ ] **Web template ölçekleme** (WebGL sayfasında oyun alanının doğru ölçeklenmesi).
 - [ ] Gelecekte **genel (çok oyunlu) generator altyapısı**: şimdilik bilinçli olarak yok (bkz. Bilinçli olarak yapılmayanlar).
 - [ ] **100 level'ın gözle kontrolü:** renk/desen olarak tekrara düşüp düşmediğine bakılacak.
+
+## 11. Renk sistemi v2 — plan (onaylandı 2026-12-09)
+
+Amaç: 9. bölümdeki madde 5 (tek yönlü gradyan), 6 (kritik kilit kümelenmesi) ve 10 (tekrar riski). **Her aşamadan sonra durulup
+onay beklenir.** `Level` asset biçimi, `Level.GradientColor` ve oyun (`GameManager`) **değişmez**: köşeler paralelkenar olunca
+Oklab bilinear karışımı tam doğrusal olur → `hücre = merkez + (x−½)·a + (y−½)·b`.
+
+### Kararlar
+| Konu | Karar |
+|---|---|
+| Model | Merkez renk + Oklab'da dik iki vektör: açıklık `u_L` (yalnızca L) ve ton `u_h` (merkezde ab düzlemine teğet → gri noktadan geçmez, tek yönlü değişim korunur). Köşeler = merkez ± a/2 ± b/2 |
+| Aile | Yalnızca **açıklık + ton** |
+| Yönelim | **Düz:** a, b = {u_L, u_h} (hangisi yatay × iki işaret = 8 varyasyon). **Çapraz:** a = (u_L+u_h)/√2, b = (u_L−u_h)/√2. 3x3 ve 4x4 hep düz; çapraz olasılığı L21'den artar: `p = lerp(0.10, 0.50, (L−21)/79)`, seçimi seed yapar |
+| 3x3 (L1–5) | Üretilir, sabit kurallı: düz, en yüksek kontrast, açıklık dikey (aşağı koyu, yukarı açık) |
+| Ton ailesi | Altın açı: `h = h0 + L·137.5°` + seeded sapma ±15°. Önceki level'a bakılmaz → reroll yalnızca o level'ı değiştirir |
+| Algısal denge | `LightnessWeight` w (varsayılan 0.8): `|u_L| = w·|u_h|` (aynı ΔE'de açıklık farkı daha belirgin göründüğü için). Genel bakışta gözle ayarlanır |
+| Kontrast | `|u_h| = max(kontrast eğrisi, eşik × (N−1) / w)`; büyük gridlerde alt sınıra yapışır (bilinen sınır, madde 11) |
+| Merkez | L 0.55–0.72, chroma 0.10–0.14 |
+| Gamut | **Bütün hücreler** sRGB içinde olmalı (kırpma yok; gamut Oklab'da dışbükey değil, yalnızca köşe yetmez). Sığmazsa: sapma ±30°'ye genişler → merkez L/chroma yeniden örneklenir → yine olmazsa en iyi aday + uyarı. Eşik altına inilmez |
+| Çamur | Kurallar (orta tonda düşük chroma, kahverengi/zeytin) köşelere değil **bütün hücrelere** uygulanır |
+| Renk körlüğü | Protan ve deutan simülasyonunda (Machado 2009, doğrusal RGB) minΔE ≥ `CvdThresholdRatio` × eşik (varsayılan 0.5) |
+| Arka plan | Her hücrenin arka plana ΔE'si ≥ `MinBackgroundDeltaE` (varsayılan 6); değilse merkez açıklığı aşağı kaydırılır |
+| Kritik kilit | Sayılar (kilit denklemi) değişmez. Yer: mevcut kilitlere en uzak serbest hücre (en yakın kilide Öklid mesafesi en büyük) + 180° simetrik eşi; sayı tekse son kilit merkeze en yakın serbest hücre. Eşitlikte row-major ilk |
+| Reroll | Bütün kayıtlı `RerollOffset` değerleri sıfırlanır (tek seferlik menü) |
+| Eski ayarlar | `LightnessSpan*`, `HueSpan*`, `MaxHueSpan`, `CornerChroma`, `SpanMargin`, `MinCornerChroma` kaldırılır; çamur eşikleri kalır |
+
+### Ölçütler
+1. Yatay/dikey ortalama komşu adım ΔE oranı 0.7–1.4.
+2. minΔE ≥ eşik (`MinPairwiseDeltaE`).
+3. Bütün hücrelerde çamur yok.
+4. Bütün hücreler sRGB içinde (kırpma yok).
+5. Her satır ve sütunda açıklık ya da ton tek yönde değişiyor.
+6. Ardışık level'larda ton ailesi ve yönelim çeşitliliği.
+7. Zorluk ayarlanabilir (kontrast eğrisi + çapraz oranı + kilit denklemi).
+8. Renk körlüğü simülasyonunda minΔE ≥ oran × eşik.
+9. Hücre–arka plan ΔE ≥ eşik.
+
+### Aşamalar
+**Aşama 0 — Genel bakış ekranı** (renk koduna dokunulmaz) — ✅ tamamlandı (2026-12-09): 100 level'ın hepsi eşik içinde; "önce" görüntüsü `Docs/images/overview_before.png`
+- `LevelGeneratorScene`'e "Genel Bakış" düğmesi: 100 level 10×10 küçük resim (level başına point-filter Texture2D + RawImage),
+  kilitli hücreler nokta olarak işaretli.
+- Küçük resme tıklayınca o level normal önizlemede açılır.
+- Eşik dışındaki level'lar **kırmızı çerçeveyle** işaretlenir (Validate ile aynı kontrol; Aşama 2'de yeni ölçütler de eklenir).
+- Kaynak: Generate All yapıldıysa bellekteki level'lar, yapılmadıysa `LevelList` (kopyaları belleğe alınır).
+- "Önce" ekran görüntüsü: `Docs/images/overview_before.png` (Aşama 3'te `overview_after.png` ile yan yana).
+
+**Aşama 1 — Renk modeli ve kritik kilitler**
+- `Oklab.cs`: protan/deutan matrisleri, gamut kontrolü. `GeneratorSettings.cs`: yeni alanlar, eskiler kaldırılır.
+- `ColorSortGenerator.cs`: `SampleCorners` → merkez + vektör modeli, bütün hücre kontrolleri; `AddCriticalCells` → en uzak + simetrik çift.
+- `Tools/ColorSort/Reset Reroll Offsets` (tek seferlik). Asset'ler bu aşamada kaydedilmez.
+
+**Aşama 2 — Ölçütler ve self-test**
+- Yukarıdaki ölçütler + 3x3 kuralları, 3x3/4x4 düz, çapraz oranı eğriye yakın, kritik kilit simetrisi,
+  L10 reroll'unun L9/L11'i değiştirmediği. Level başına tabloya yönelim, ton, oran, minΔE, CVD minΔE.
+
+**Aşama 3 — Görsel inceleme ve kayıt**
+- Generate All → genel bakış; `LightnessWeight` ve eşikler gözle ayarlanır. Save (GUID korunur).
+- Gameplay'de L1/L21/L66/L90 kontrolü. Doküman: 5. Renk, 8. gerekçeler (kritik kilidin yeni anlamı), 9. madde 5/6/10 durumu,
+  önce/sonra görüntüleri.
+
+### Riskler
+- 8x8'de gamut: w = 0.8 ile `|u_h|` ≈ 0.26 gerekir; bazı ton aileleri sığmaz, sapma genişler ve altın açı düzeni biraz bozulur.
+- Kritik kilidin anlamı değişiyor: "renklerin sıkıştığı yer" yerine "kilitlerin dengeli dağılımı".
