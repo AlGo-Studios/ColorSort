@@ -112,7 +112,8 @@ Koordinatlar `(row, col)`, row 0 = alt satır. Bant ilerlemesi `t = (L − bantB
 
 2. **3x3 ve 4x4** (denklem yok, eski kural):
    - 3x3: kilit yok.
-   - 4x4: 4 köşe + kritik kilit 2 → 0 (`round(lerp(2, 0, t))`), köşe yakını yok.
+   - 4x4: 4 köşe + kritik kilit 2 → 0 (`round(lerp(2, 0, t))`), köşe yakını yok. Kritik sayısı 1 çıkan level'larda (L10–16)
+     tek sayı kuralı uygulanır: 4x4'te köşe yakını kapasitesi 0 → o hücre serbest kalır (C 0, F 12).
 
 3. **5x5 ve üstü (L21'den itibaren) — kilit denklemi:**
    ```
@@ -124,21 +125,26 @@ Koordinatlar `(row, col)`, row 0 = alt satır. Bant ilerlemesi `t = (L − bantB
    K = E − C                     köşe yakını
    ```
    - K, boyutun izin verdiği maksimuma (`MaxCornerNeighbors`: 5x5 4, 6x6 4, 7x7 8, 8x8 8) ve **çift sayıya** (simetri) indirilir;
-     artan kısım C'ye eklenir. Böylece toplam kilit her zaman `P + E`, serbest hücre her zaman F.
+     artan kısım C'ye eklenir.
+   - **Tek sayı kuralı** (en son, bütün boyutlarda): C tekse son kritik kilit köşe yakınına eklenir (K + 1, sıradaki köşe yakını
+     hücresi); köşe yakını kapasitesi (`MaxCornerNeighbors`) doluysa o hücre serbest kalır (F + 1). Böylece kritik kilitler hep
+     180° simetrik çift olur; K tek olabilir (tek bir eşsiz köşe yakını hücresi). Toplam kilit `P + E` (ya da `P + E − 1`).
    - Bant başında (t = 0) F = %75·A, bant sonunda (t = 1) F = A (yalnızca sabit desen kilitli).
-   - Bant başı değerleri (varsayılan): 5x5 L21 K2 C3 F15 · 6x6 L46 K4 C4 F24 · 7x7 L66 K6 C5 F33 · 8x8 L86 K8 C6 F44.
-     5x5'te K = 2 L21–32 boyunca kalır, L33'ten itibaren 0 (E ≤ 2 olunca hepsi kritik).
+   - Bant başı değerleri (varsayılan): 5x5 L21 K3 C2 F15 · 6x6 L46 K4 C4 F24 · 7x7 L66 K7 C4 F33 · 8x8 L86 K8 C6 F44.
+     5x5'te K L21–32 boyunca 3, L33–37 0, L38–42 1, L43'ten itibaren 0.
    - F bant içinde ve bant geçişlerinde **hiç azalmaz** (L20 4x4: 12 → L21: 15; L45: 20 → L46: 24; L65: 32 → L66: 33; L85: 44 → L86: 44). Self-test kontrol eder.
    - `s` (`FreeRatioStart`) ve `k` (`CriticalShare`) `GeneratorSettings`'ten ayarlanır.
 
    **Köşe yakını yerleşimi** (K tane, 180° dönme simetrik çiftler halinde, sabit sıra):
    - Çapraz (5x5, 6x6): `(1,1)+(N−2,N−2)`, sonra `(1,N−2)+(N−2,1)`.
    - Yatay+dikey (7x7, 8x8): önce yatay komşular `(0,1)+(N−1,N−2)`, `(0,N−2)+(N−1,1)`, sonra dikey `(1,0)+(N−2,N−1)`, `(1,N−1)+(N−2,0)`.
-   - K = 4 ise 4 köşede aynı tip (iki eksende ayna simetrik); K = 2 veya 6 ise 180° simetrik.
+   - K = 4 ise 4 köşede aynı tip (iki eksende ayna simetrik); K = 2 veya 6 ise 180° simetrik; K tekse son hücre eşsiz.
 
-4. **Kritik kilitler:** henüz kilitli olmayan hücreler arasında, **diğer serbest hücrelere** en küçük Oklab ΔE'ye sahip hücre
-   (karışma yalnızca yer değiştirebilen hücreler arasında olur). Açgözlü: birini kilitle, kalan serbest hücrelerle yeniden hesapla.
-   Eşitlikte row-major sırada ilk hücre. Köşe renkleri seçildikten sonra hesaplanır → seed'e bağlı ama deterministik.
+4. **Kritik kilitler** (renkten bağımsız; v2, bkz. 11): çiftler halinde. Her adımda, 180° simetrik eşi de serbest olan hücreler
+   arasından **mevcut kilitlere en uzak** olan (en yakın kilide Öklid mesafesi en büyük) seçilir ve eşiyle birlikte kilitlenir.
+   - **Komşuluk kuralı:** kritik kilit başka hiçbir kilide (sabit, köşe yakını, kritik) yatay/dikey komşu olamaz; çapraz komşu olabilir.
+     Kuralı sağlayan aday yoksa kural gözetilmeden en uzak hücre seçilir; self-test bunu uyarı olarak raporlar.
+   - Eşitlikte row-major sırada ilk hücre.
 
 - Desen tipi, köşe yakını tipi/maksimumu ve 4x4 kritik sayıları `GeneratorSettings.LockRules` tablosundan (boyut başına bir satır) ayarlanır.
 - **En az 2 serbest hücre** garantisi: toplam kilit `Row*Col − 2`'yi aşmaz.
@@ -384,17 +390,19 @@ Oklab bilinear karışımı tam doğrusal olur → `hücre = merkez + (x−½)·
 | Aile | Yalnızca **açıklık + ton** |
 | Yönelim | **Düz:** a, b = {u_L, u_h} (hangisi yatay × iki işaret = 8 varyasyon). **Çapraz:** a = (u_L+u_h)/√2, b = (u_L−u_h)/√2. 3x3 ve 4x4 hep düz; çapraz olasılığı L21'den artar: `p = lerp(0.10, 0.50, (L−21)/79)`, seçimi seed yapar |
 | 3x3 (L1–5) | Üretilir, sabit kurallı: düz, en yüksek kontrast, açıklık dikey (aşağı koyu, yukarı açık) |
-| Ton ailesi | Altın açı: `h = h0 + L·137.5°` + seeded sapma ±15°. Önceki level'a bakılmaz → reroll yalnızca o level'ı değiştirir |
+| Ton ailesi | Altın açı: `h = h0 + L·137.5°` + seeded sapma ±15°. Önceki level'a bakılmaz → reroll yalnızca o level'ı değiştirir. Sapma kalır: reroll'un tonu da değiştirebilmesi için (sapma olmasa ton yalnızca level numarasına bağlı olurdu) |
 | Algısal denge | `LightnessWeight` w (varsayılan 0.8): `|u_L| = w·|u_h|` (aynı ΔE'de açıklık farkı daha belirgin göründüğü için). Genel bakışta gözle ayarlanır |
 | Kontrast | `|u_h| = max(kontrast eğrisi, eşik × (N−1) / w)`; büyük gridlerde alt sınıra yapışır (bilinen sınır, madde 11) |
 | Merkez | L 0.55–0.72, chroma 0.10–0.14 |
 | Gamut | **Bütün hücreler** sRGB içinde olmalı (kırpma yok; gamut Oklab'da dışbükey değil, yalnızca köşe yetmez). Sığmazsa: sapma ±30°'ye genişler → merkez L/chroma yeniden örneklenir → yine olmazsa en iyi aday + uyarı. Eşik altına inilmez |
 | Çamur | Kurallar (orta tonda düşük chroma, kahverengi/zeytin) köşelere değil **bütün hücrelere** uygulanır |
-| Renk körlüğü | Protan ve deutan simülasyonunda (Machado 2009, doğrusal RGB) minΔE ≥ `CvdThresholdRatio` × eşik (varsayılan 0.5) |
+| Renk körlüğü | Renk körlüğü bu sürümde hesaba katılmıyor; gerekirse ayrı erişilebilirlik konusu. (Aşama 2'de kaldırıldı: `CvdThresholdRatio`, `Oklab.SimulateCvd`, üretimdeki kontrol.) |
 | Arka plan | Her hücrenin arka plana ΔE'si ≥ `MinBackgroundDeltaE` (varsayılan 6); değilse merkez açıklığı aşağı kaydırılır |
-| Kritik kilit | Sayılar (kilit denklemi) değişmez. Yer: mevcut kilitlere en uzak serbest hücre (en yakın kilide Öklid mesafesi en büyük) + 180° simetrik eşi; sayı tekse son kilit merkeze en yakın serbest hücre. Eşitlikte row-major ilk |
+| Kritik kilit | Sayılar kilit denkleminden. Yer: mevcut kilitlere en uzak serbest hücre (en yakın kilide Öklid mesafesi en büyük) + 180° simetrik eşi. Eşitlikte row-major ilk |
+| Komşuluk | Kritik kilit başka hiçbir kilide (sabit, köşe yakını, kritik) **yatay/dikey komşu olamaz**; çapraz komşu olabilir. Sağlanamazsa kural gözetilmeden en uzak hücre seçilir ve self-test uyarı verir |
+| Tek sayı | Kritik kilit sayısı tekse son kilit **köşe yakınına** eklenir (K + 1); köşe yakını kapasitesi doluysa serbest kalır (F + 1). **Merkeze yakın hücreye konmaz.** Gerekçe: 5x5/7x7'de merkez sabit kilitli; merkeze yakın bir kilit merkeze yatay/dikey komşu düşer ve komşuluk kuralıyla çatışır. (Eski "merkeze en yakın serbest hücre" kuralı kaldırıldı.) |
 | Reroll | Bütün kayıtlı `RerollOffset` değerleri sıfırlanır (tek seferlik menü) |
-| Eski ayarlar | `LightnessSpan*`, `HueSpan*`, `MaxHueSpan`, `CornerChroma`, `SpanMargin`, `MinCornerChroma` kaldırılır; çamur eşikleri kalır |
+| Eski ayarlar | `LightnessSpan*`, `HueSpan*`, `MaxHueSpan`, `CornerChroma`, `SpanMargin`, `MinCornerChroma` kaldırılır; artık kullanılmayan `LightnessRange` de kaldırılır (yerine `CenterLightness`). Çamur eşikleri kalır; düşük chroma eşiği bütün hücrelere uygulandığı için `MinCellChroma` adıyla |
 
 ### Ölçütler
 1. Yatay/dikey ortalama komşu adım ΔE oranı 0.7–1.4.
@@ -404,8 +412,7 @@ Oklab bilinear karışımı tam doğrusal olur → `hücre = merkez + (x−½)·
 5. Her satır ve sütunda açıklık ya da ton tek yönde değişiyor.
 6. Ardışık level'larda ton ailesi ve yönelim çeşitliliği.
 7. Zorluk ayarlanabilir (kontrast eğrisi + çapraz oranı + kilit denklemi).
-8. Renk körlüğü simülasyonunda minΔE ≥ oran × eşik.
-9. Hücre–arka plan ΔE ≥ eşik.
+8. Hücre–arka plan ΔE ≥ eşik (`MinBackgroundDeltaE`).
 
 ### Aşamalar
 **Aşama 0 — Genel bakış ekranı** (renk koduna dokunulmaz) — ✅ tamamlandı (2026-12-09): 100 level'ın hepsi eşik içinde; "önce" görüntüsü `Docs/images/overview_before.png`
@@ -417,13 +424,27 @@ Oklab bilinear karışımı tam doğrusal olur → `hücre = merkez + (x−½)·
 - "Önce" ekran görüntüsü: `Docs/images/overview_before.png` (Aşama 3'te `overview_after.png` ile yan yana).
 
 **Aşama 1 — Renk modeli ve kritik kilitler**
-- `Oklab.cs`: protan/deutan matrisleri, gamut kontrolü. `GeneratorSettings.cs`: yeni alanlar, eskiler kaldırılır.
+- `Oklab.cs`: gamut kontrolü (protan/deutan simülasyonu da eklenmişti; Aşama 2'de kaldırıldı). `GeneratorSettings.cs`: yeni alanlar, eskiler kaldırılır.
 - `ColorSortGenerator.cs`: `SampleCorners` → merkez + vektör modeli, bütün hücre kontrolleri; `AddCriticalCells` → en uzak + simetrik çift.
 - `Tools/ColorSort/Reset Reroll Offsets` (tek seferlik). Asset'ler bu aşamada kaydedilmez.
 
-**Aşama 2 — Ölçütler ve self-test**
-- Yukarıdaki ölçütler + 3x3 kuralları, 3x3/4x4 düz, çapraz oranı eğriye yakın, kritik kilit simetrisi,
-  L10 reroll'unun L9/L11'i değiştirmediği. Level başına tabloya yönelim, ton, oran, minΔE, CVD minΔE.
+**Aşama 2 — Ölçütler ve self-test** — ✅ tamamlandı (2026-12-10); yalnızca ölçüm, `GeneratorSettings` değerleri değişmedi
+- Renk körlüğü kuralı kaldırıldı (bkz. Kararlar).
+- Self-test'e eklenen ölçütler (her ihlal hata sayılır):
+  - **Adım oranı:** yatay komşu adımların ortalama Oklab ΔE'si / dikey ortalaması, 0.7–1.4.
+  - **Tek yön:** her satır ve sütunda açıklık ya da ton tek yönde (mevcut tarama).
+  - **Çamur ve arka plan:** köşelerde değil bütün hücrelerde; arka plan ΔE ≥ `MinBackgroundDeltaE`.
+  - **Gamut:** generator'ın seçtiği adayda gamut dışı hücre (kırpmadan önce) var mı.
+  - **Çeşitlilik:** ardışık level'larda son ton farkı ≥ 30°; aynı yönelim (düz/çapraz, yatay/dikey, işaretler) en fazla
+    2 level üst üste (3x3 hariç, yönelimi kural gereği sabit).
+  - **Reroll yalıtımı:** L10'un `RerollOffset`'i değişince L9 ve L11 aynı, L10 farklı.
+- Generator, seçtiği adayın bilgisini (`ColorSortGenerator.ColorInfo`: yönelim, son ton, merkez L/C, |u_h|, ihlaller)
+  `Fill(..., out info)` ile verir; asset'e yazılmaz.
+- **Level başına döküm:** `Docs/selftest_v2_asama2.md` (her self-test çalıştırmasında yeniden yazılır; aynısı konsolda).
+  Her level için yönelim, son ton, merkez L/C, geçmeyen kurallar, minΔE, adım oranı, hedef |u_h| ve o tonda sığan en büyük
+  |u_h|; ayrıca grid boyutuna ve 30°'lik ton dilimlerine göre kural başına hata tabloları.
+- Planda olup bu aşamada **eklenmeyenler:** 3x3 kuralı (düz, açıklık dikey) ve 3x3/4x4 düz kontrolü, çapraz oranının eğriye
+  yakınlığı, kritik kilit simetrisi.
 
 **Aşama 3 — Görsel inceleme ve kayıt**
 - Generate All → genel bakış; `LightnessWeight` ve eşikler gözle ayarlanır. Save (GUID korunur).

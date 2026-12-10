@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.IO;
 using System.Text;
 using UnityEditor;
 using UnityEngine;
@@ -7,6 +8,15 @@ public static class GeneratorSelfTest
 {
     private const int TestSeed = 12345;
     private const string SettingsPath = "Assets/Levels/GeneratorSettings.asset";
+    private const string DumpPath = "Docs/selftest_v2_asama2.md";
+
+    // v2 ölçüt eşikleri (Docs §11 Ölçütler).
+    private const float MinStepRatio = 0.7f, MaxStepRatio = 1.4f;
+    private const float MinConsecutiveHueDiff = 30f;
+    private const int MaxSameOrientationRun = 2;
+
+    /// <summary>Level başına kural adları (döküm ve özet tablolar).</summary>
+    private static readonly string[] Rules = { "gamut", "çamur", "minΔE", "arka plan", "adım oranı", "tek yön" };
 
     [MenuItem("Tools/ColorSort/Run Generator Self-Test")]
     public static bool Run()
@@ -16,6 +26,8 @@ public static class GeneratorSelfTest
         if (tempSettings) settings = ScriptableObject.CreateInstance<GeneratorSettings>();
 
         var errors = new List<string>();
+        var warnings = new List<string>();
+        int adjacentLevels = 0;
         int levelCount = Mathf.Max(1, settings.LevelSpan);
         float worstDE = float.PositiveInfinity;
         int worstLevel = 0;
@@ -23,15 +35,27 @@ public static class GeneratorSelfTest
         int brokenLines = 0;
 
         var table = new StringBuilder();
-        table.AppendLine("  L | N |  P  K  C |  F | minΔE");
+        table.AppendLine("  L | N |  P  K  C |  F | minΔE | yan");
+
+        var dump = new StringBuilder();
+        dump.AppendLine("| L | N | yönelim | ton° | merkez L | merkez C | geçmeyen | minΔE | adım oranı | hedef \\|u_h\\| | sığan en büyük \\|u_h\\| |");
+        dump.AppendLine("|---|---|---|---|---|---|---|---|---|---|---|");
+        var bySize = new SortedDictionary<int, int[]>();
+        var byHue = new int[12, Rules.Length + 1]; // son sütun: level sayısı
+        int candidateFailLevels = 0;
+        var infos = new ColorSortGenerator.ColorInfo[levelCount];
+        var sizes = new int[levelCount];
 
         for (int i = 0; i < levelCount; i++)
         {
             var a = ScriptableObject.CreateInstance<Level>();
             var b = ScriptableObject.CreateInstance<Level>();
-            ColorSortGenerator.Fill(a, i, TestSeed, settings);
+            ColorSortGenerator.Fill(a, i, TestSeed, settings, out var info);
             ColorSortGenerator.Fill(b, i, TestSeed, settings);
             int num = i + 1;
+            infos[i] = info;
+            sizes[i] = a.Row;
+            if (info.Fails != null) candidateFailLevels++;
 
             if (!Same(a, b)) errors.Add($"L{num}: aynı seed farklı sonuç verdi.");
             if (a.Solution == null || a.Solution.Count != a.Row * a.Col)
@@ -56,24 +80,85 @@ public static class GeneratorSelfTest
 
             var plan = ColorSortGenerator.GetLockPlan(num, settings);
             CheckLocks(a, num, settings, plan, errors);
+            int adjacent = CountAdjacentCritical(a, num, settings, warnings);
+            if (adjacent > 0) adjacentLevels++;
 
-            foreach (var corner in new[] { a.TopLeftColor, a.TopRightColor, a.BottomLeftColor, a.BottomRightColor })
-                if (ColorSortGenerator.IsMudCorner(corner, settings))
-                    errors.Add($"L{num}: çamur köşe #{ColorUtility.ToHtmlStringRGB(corner)}.");
+            // v2 ölçütleri (bütün hücreler).
+            int mud = 0;
+            float bgDE = float.PositiveInfinity;
+            Vector3 bgLab = Oklab.FromSrgb(a.BackGroundColor);
+            for (int r = 0; r < a.Row; r++)
+                for (int c = 0; c < a.Col; c++)
+                {
+                    Color cell = Level.GradientColor(a, r, c);
+                    if (ColorSortGenerator.IsMud(cell, settings)) mud++;
+                    bgDE = Mathf.Min(bgDE, (Oklab.FromSrgb(cell) - bgLab).magnitude * 100f);
+                }
+            float ratio = StepRatio(a);
+            var lines = ScanLines(a);
 
-            foreach (string line in ScanLines(a))
+            var failed = new bool[Rules.Length];
+            failed[0] = info.OutOfGamut;
+            failed[1] = mud > 0;
+            failed[2] = de < settings.MinPairwiseDeltaE;
+            failed[3] = bgDE < settings.MinBackgroundDeltaE;
+            failed[4] = ratio < MinStepRatio || ratio > MaxStepRatio;
+            failed[5] = lines.Count > 0;
+
+            if (failed[0]) errors.Add($"L{num}: gamut dışı hücre var ({info.Fails}).");
+            if (failed[1]) errors.Add($"L{num}: çamur hücre {mud}.");
+            if (failed[3]) errors.Add($"L{num}: arka plan ΔE {bgDE:F2} < {settings.MinBackgroundDeltaE:F2}.");
+            if (failed[4]) errors.Add($"L{num}: yatay/dikey adım oranı {ratio:F2} ({MinStepRatio}–{MaxStepRatio} dışı).");
+            foreach (string line in lines)
             {
                 errors.Add($"L{num}: {line}");
                 brokenLines++;
             }
 
-            table.AppendLine($"{num,3} | {a.Row} | {plan.Fixed,2} {plan.CornerNeighbors,2} {plan.Critical,2} | {free,2} | {de,5:F2}");
+            if (!bySize.ContainsKey(a.Row)) bySize[a.Row] = new int[Rules.Length + 1];
+            int bin = Mathf.Clamp((int)(info.Hue / 30f), 0, 11);
+            var names = new List<string>();
+            for (int k = 0; k < Rules.Length; k++)
+            {
+                if (!failed[k]) continue;
+                names.Add(Rules[k]);
+                bySize[a.Row][k]++;
+                byHue[bin, k]++;
+            }
+            bySize[a.Row][Rules.Length]++;
+            byHue[bin, Rules.Length]++;
+
+            float maxFit = MaxFittingHueVector(a.Row, info.Diagonal, info.Hue, settings);
+            dump.AppendLine($"| {num} | {a.Row} | {Orientation(info)} | {info.Hue:F1} | {info.CenterL:F3} | {info.CenterC:F3} | " +
+                            $"{(names.Count == 0 ? "—" : string.Join(", ", names))} | {de:F2} | {ratio:F2} | " +
+                            $"{info.HueVector:F3} | {maxFit:F3} |");
+
+            table.AppendLine($"{num,3} | {a.Row} | {plan.Fixed,2} {plan.CornerNeighbors,2} {plan.Critical,2} | {free,2} | {de,5:F2} | {adjacent,3}");
 
             Object.DestroyImmediate(a);
             Object.DestroyImmediate(b);
         }
 
         CheckDefaultSpec(errors);
+
+        // Ardışık level çeşitliliği: ton farkı ve yönelim tekrarı (3x3 yönelimi kural gereği sabit, hariç).
+        var diversity = new List<string>();
+        int run = 1;
+        for (int i = 1; i < levelCount; i++)
+        {
+            float dh = Mathf.Abs(Mathf.DeltaAngle(infos[i - 1].Hue, infos[i].Hue));
+            if (dh < MinConsecutiveHueDiff)
+                diversity.Add($"L{i}→L{i + 1}: ton farkı {dh:F1}° < {MinConsecutiveHueDiff}°.");
+            bool same = sizes[i] > 3 && sizes[i - 1] > 3 && Orientation(infos[i]) == Orientation(infos[i - 1]);
+            run = same ? run + 1 : 1;
+            if (run > MaxSameOrientationRun)
+                diversity.Add($"L{i + 2 - run}–L{i + 1}: aynı yönelim ({Orientation(infos[i])}) {run} level üst üste.");
+        }
+        errors.AddRange(diversity);
+
+        // L10 reroll'u L9 ve L11'i değiştirmemeli.
+        string rerollIsolation = CheckRerollIsolation(settings);
+        if (rerollIsolation != null) errors.Add(rerollIsolation);
 
         // Reroll farklı seed vermeli.
         var r0 = ScriptableObject.CreateInstance<Level>();
@@ -87,10 +172,40 @@ public static class GeneratorSelfTest
 
         if (tempSettings) Object.DestroyImmediate(settings);
 
-        Debug.Log("[GeneratorSelfTest] Level tablosu (P sabit, K köşe yakını, C kritik, F serbest)\n" + table);
+        Debug.Log("[GeneratorSelfTest] Level tablosu (P sabit, K köşe yakını, C kritik, F serbest, " +
+                  "yan: başka kilide yatay/dikey komşu kritik kilit)\n" + table);
+        if (warnings.Count > 0)
+            Debug.LogWarning($"[GeneratorSelfTest] Komşuluk uyarıları ({adjacentLevels} level, {warnings.Count} kilit)\n" +
+                             string.Join("\n", warnings));
 
         string summary = $"{levelCount} level, seed {TestSeed}, en düşük minΔE {worstDE:F2} (L{worstLevel}), " +
-                         $"bozuk satır/sütun {brokenLines}" + (tempSettings ? ", varsayılan ayarlar" : "");
+                         $"bozuk satır/sütun {brokenLines}, komşuluk uyarılı level {adjacentLevels}, " +
+                         $"aday bulamayan level {candidateFailLevels}" + (tempSettings ? ", varsayılan ayarlar" : "");
+
+        string tables = SummaryTables(bySize, byHue);
+        Debug.Log("[GeneratorSelfTest] Level başına döküm\n" + dump + "\n" + tables);
+        var md = new StringBuilder();
+        md.AppendLine("# Self-test — Renk v2, Aşama 2");
+        md.AppendLine();
+        md.AppendLine($"`Tools/ColorSort/Run Generator Self-Test` çıktısı. {summary}. " +
+                      $"Hata: {errors.Count}. Bu dosya her çalıştırmada yeniden yazılır.");
+        md.AppendLine();
+        md.AppendLine("- **hedef |u_h|** = max(kontrast eğrisi, eşik × (N−1) / w). **sığan en büyük |u_h|**: o ton ve yönelimde, merkez " +
+                      "L/C aralığı taranarak bütün hücrelerin sRGB içinde kaldığı en büyük |u_h| (yalnızca gamut).");
+        md.AppendLine($"- Ölçüt eşikleri: adım oranı {MinStepRatio}–{MaxStepRatio}; ardışık ton farkı ≥ {MinConsecutiveHueDiff}°; " +
+                      $"aynı yönelim en fazla {MaxSameOrientationRun} level üst üste (3x3 hariç).");
+        md.AppendLine();
+        md.AppendLine(tables);
+        md.AppendLine("## Çeşitlilik ve reroll");
+        md.AppendLine();
+        if (diversity.Count == 0) md.AppendLine("- Çeşitlilik: ihlal yok.");
+        foreach (var d in diversity) md.AppendLine("- " + d);
+        md.AppendLine("- L10 reroll: " + (rerollIsolation ?? "L9 ve L11 değişmedi, L10 değişti."));
+        md.AppendLine();
+        md.AppendLine("## Level başına döküm");
+        md.AppendLine();
+        md.Append(dump);
+        File.WriteAllText(DumpPath, md.ToString());
         if (errors.Count == 0)
         {
             Debug.Log($"[GeneratorSelfTest] GEÇTİ — {summary}");
@@ -99,6 +214,112 @@ public static class GeneratorSelfTest
         Debug.LogError($"[GeneratorSelfTest] BAŞARISIZ ({errors.Count} hata) — {summary}\n" +
                        string.Join("\n", errors));
         return false;
+    }
+
+    /// <summary>Yatay komşu adımların ortalama Oklab ΔE'si / dikey komşu adımların ortalaması.</summary>
+    private static float StepRatio(Level l)
+    {
+        float h = 0f, v = 0f;
+        int hn = 0, vn = 0;
+        for (int r = 0; r < l.Row; r++)
+            for (int c = 0; c < l.Col; c++)
+            {
+                Vector3 p = Oklab.FromSrgb(Level.GradientColor(l, r, c));
+                if (c + 1 < l.Col) { h += (Oklab.FromSrgb(Level.GradientColor(l, r, c + 1)) - p).magnitude; hn++; }
+                if (r + 1 < l.Row) { v += (Oklab.FromSrgb(Level.GradientColor(l, r + 1, c)) - p).magnitude; vn++; }
+            }
+        return vn == 0 || v <= 0f ? 0f : (h / Mathf.Max(1, hn)) / (v / vn);
+    }
+
+    /// <summary>"düz L↕" (açıklık dikey), "düz L↔" ya da "çapraz", işaretlerle.</summary>
+    private static string Orientation(ColorSortGenerator.ColorInfo i)
+    {
+        string kind = i.Diagonal ? "çapraz" : (i.Swap ? "düz L↔" : "düz L↕");
+        return $"{kind}{(i.Swap && i.Diagonal ? "'" : "")} {(i.SignL > 0 ? "+" : "−")}L{(i.SignH > 0 ? "+" : "−")}h";
+    }
+
+    /// <summary>
+    /// Bu ton ve yönelimde, merkez L/C aralığı taranarak bütün hücrelerin sRGB içinde kaldığı en büyük |u_h| (yalnızca gamut).
+    /// İşaret ve yatay/dikey değişimi hücre kümesini değiştirmediği için yalnızca düz/çapraz ayrımı önemli.
+    /// </summary>
+    private static float MaxFittingHueVector(int size, bool diagonal, float hueDeg, GeneratorSettings s)
+    {
+        float hr = hueDeg * Mathf.Deg2Rad, w = s.LightnessWeight, best = 0f;
+        for (int li = 0; li <= 6; li++)
+            for (int ci = 0; ci <= 4; ci++)
+            {
+                float L = Mathf.Lerp(s.CenterLightness.x, s.CenterLightness.y, li / 6f);
+                float C = Mathf.Lerp(s.CenterChroma.x, s.CenterChroma.y, ci / 4f);
+                var center = new Vector3(L, C * Mathf.Cos(hr), C * Mathf.Sin(hr));
+                if (!Fits(center, 0f)) continue;
+                float lo = 0f, hi = 0.5f;
+                for (int it = 0; it < 16; it++)
+                {
+                    float mid = (lo + hi) * 0.5f;
+                    if (Fits(center, mid)) lo = mid; else hi = mid;
+                }
+                best = Mathf.Max(best, lo);
+            }
+        return best;
+
+        bool Fits(Vector3 center, float uh)
+        {
+            var vL = new Vector3(w * uh, 0f, 0f);
+            var vH = new Vector3(0f, -Mathf.Sin(hr), Mathf.Cos(hr)) * uh;
+            Vector3 a = diagonal ? (vL + vH) / Mathf.Sqrt(2f) : vH;
+            Vector3 b = diagonal ? (vL - vH) / Mathf.Sqrt(2f) : vL;
+            float d = Mathf.Max(1, size - 1);
+            for (int r = 0; r < size; r++)
+                for (int c = 0; c < size; c++)
+                    if (!Oklab.InGamut(center + (c / d - 0.5f) * a + (r / d - 0.5f) * b)) return false;
+            return true;
+        }
+    }
+
+    /// <summary>(1) grid boyutuna, (2) 30°'lik ton dilimlerine göre kural başına hata sayısı (markdown).</summary>
+    private static string SummaryTables(SortedDictionary<int, int[]> bySize, int[,] byHue)
+    {
+        var sb = new StringBuilder();
+        string header = "| " + string.Join(" | ", Rules) + " | level |";
+        string sep = "|---|" + string.Concat(System.Linq.Enumerable.Repeat("---|", Rules.Length + 1));
+        sb.AppendLine("## Grid boyutuna göre kural başına hata");
+        sb.AppendLine();
+        sb.AppendLine("| N " + header);
+        sb.AppendLine(sep);
+        foreach (var kv in bySize)
+            sb.AppendLine($"| {kv.Key}x{kv.Key} | " + string.Join(" | ", kv.Value) + " |");
+        sb.AppendLine();
+        sb.AppendLine("## Ton dilimine (30°, son ton) göre kural başına hata");
+        sb.AppendLine();
+        sb.AppendLine("| ton " + header);
+        sb.AppendLine(sep);
+        for (int bin = 0; bin < 12; bin++)
+        {
+            var row = new int[Rules.Length + 1];
+            for (int k = 0; k <= Rules.Length; k++) row[k] = byHue[bin, k];
+            sb.AppendLine($"| {bin * 30}–{bin * 30 + 30}° | " + string.Join(" | ", row) + " |");
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>L10'un RerollOffset'i değişince L9 ve L11 aynı kalmalı, L10 değişmeli. Hata yoksa null.</summary>
+    private static string CheckRerollIsolation(GeneratorSettings s)
+    {
+        var before = new Level[3];
+        var after = new Level[3];
+        for (int k = 0; k < 3; k++)
+        {
+            before[k] = ScriptableObject.CreateInstance<Level>();
+            after[k] = ScriptableObject.CreateInstance<Level>();
+            if (k == 1) after[k].RerollOffset = 1;
+            ColorSortGenerator.Fill(before[k], 8 + k, TestSeed, s);
+            ColorSortGenerator.Fill(after[k], 8 + k, TestSeed, s);
+        }
+        string err = null;
+        if (!Same(before[0], after[0]) || !Same(before[2], after[2])) err = "L10 reroll'u L9 ya da L11'i değiştirdi.";
+        else if (Same(before[1], after[1])) err = "L10 reroll'u L10'u değiştirmedi.";
+        for (int k = 0; k < 3; k++) { Object.DestroyImmediate(before[k]); Object.DestroyImmediate(after[k]); }
+        return err;
     }
 
     /// <summary>
@@ -157,17 +378,20 @@ public static class GeneratorSelfTest
 
         if (size == 3 && locked.Count != 0) errors.Add($"L{num}: 3x3'te kilit olmamalı ({locked.Count}).");
         if (locked.Count != plan.Locked) errors.Add($"L{num}: kilit {locked.Count} != plan {plan.Locked}.");
-        if (plan.CornerNeighbors % 2 != 0) errors.Add($"L{num}: köşe yakını tek sayı ({plan.CornerNeighbors}).");
+        if (plan.Critical % 2 != 0) errors.Add($"L{num}: kritik tek sayı ({plan.Critical}).");
 
         var pattern = ColorSortGenerator.PatternCells(size, num, s);
         if (pattern.Count != plan.Fixed + plan.CornerNeighbors)
             errors.Add($"L{num}: desen {pattern.Count} != P+K {plan.Fixed + plan.CornerNeighbors}.");
+        // K tekse (tek sayı kuralı) tam bir köşe yakını hücresi eşsiz kalabilir.
+        int unpaired = 0;
         foreach (var p in pattern)
         {
             if (!locked.Contains(p)) errors.Add($"L{num}: desen hücresi {p} kilitli değil.");
-            if (!pattern.Contains(new Vector2Int(last - p.x, last - p.y)))
-                errors.Add($"L{num}: desen 180° simetrik değil ({p}).");
+            if (!pattern.Contains(new Vector2Int(last - p.x, last - p.y))) unpaired++;
         }
+        if (unpaired != plan.CornerNeighbors % 2)
+            errors.Add($"L{num}: desen 180° simetrik değil ({unpaired} eşsiz hücre, beklenen {plan.CornerNeighbors % 2}).");
 
         // K 4'ün katıysa iki eksende de ayna simetrik olmalı.
         if (plan.CornerNeighbors % 4 == 0)
@@ -181,6 +405,23 @@ public static class GeneratorSelfTest
                     errors.Add($"L{num}: köşe yakını kilitleri ayna simetrik değil ({p}).");
             }
         }
+    }
+
+    /// <summary>
+    /// Kritik kilitler (LockedCells − desen) arasında başka bir kilide yatay/dikey komşu olanları sayar ve uyarı olarak ekler.
+    /// </summary>
+    private static int CountAdjacentCritical(Level a, int num, GeneratorSettings s, List<string> warnings)
+    {
+        var locked = new HashSet<Vector2Int>(a.LockedCells);
+        var pattern = ColorSortGenerator.PatternCells(a.Row, num, s);
+        int count = 0;
+        foreach (var p in a.LockedCells)
+        {
+            if (pattern.Contains(p) || !ColorSortGenerator.TouchesLock(p, locked)) continue;
+            count++;
+            warnings.Add($"L{num} ({a.Row}x{a.Row}): kritik kilit {p} başka bir kilide yatay/dikey komşu.");
+        }
+        return count;
     }
 
     /// <summary>Varsayılan ayarlar spesifikasyonla aynı mı (boyut bantları + bant başı/sonu kilit sayıları).</summary>
@@ -197,10 +438,10 @@ public static class GeneratorSelfTest
         int[,] spec =
         {
             { 1, 0, 0, 0, 9 },   { 5, 0, 0, 0, 9 },
-            { 6, 4, 0, 2, 10 },  { 20, 4, 0, 0, 12 },
-            { 21, 5, 2, 3, 15 }, { 32, 5, 2, 1, 17 }, { 33, 5, 0, 2, 18 }, { 45, 5, 0, 0, 20 },
+            { 6, 4, 0, 2, 10 },  { 10, 4, 0, 0, 12 }, { 20, 4, 0, 0, 12 },
+            { 21, 5, 3, 2, 15 }, { 32, 5, 3, 0, 17 }, { 33, 5, 0, 2, 18 }, { 38, 5, 1, 0, 19 }, { 45, 5, 0, 0, 20 },
             { 46, 4, 4, 4, 24 }, { 65, 4, 0, 0, 32 },
-            { 66, 5, 6, 5, 33 }, { 85, 5, 0, 0, 44 },
+            { 66, 5, 7, 4, 33 }, { 85, 5, 0, 0, 44 },
             { 86, 6, 8, 6, 44 }, { 100, 6, 0, 0, 58 },
         };
         for (int i = 0; i < spec.GetLength(0); i++)

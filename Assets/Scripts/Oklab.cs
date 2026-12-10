@@ -8,8 +8,13 @@ using UnityEngine;
 public static class Oklab
 {
     public static Vector3 FromSrgb(Color srgb)
+        => FromLinearRgb(ToLinear(srgb.r), ToLinear(srgb.g), ToLinear(srgb.b));
+
+    /// <summary>Oklab noktası sRGB gamutu içinde mi (kırpmasız).</summary>
+    public static bool InGamut(Vector3 lab) => ToLinearRgb(lab.x, lab.y, lab.z, out _);
+
+    private static Vector3 FromLinearRgb(double r, double g, double b)
     {
-        double r = ToLinear(srgb.r), g = ToLinear(srgb.g), b = ToLinear(srgb.b);
         double l = Cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
         double m = Cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
         double s = Cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);

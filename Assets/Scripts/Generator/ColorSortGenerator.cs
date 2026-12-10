@@ -5,7 +5,8 @@ using UnityEngine;
 /// <summary>
 /// Saf C# level üretici. MonoBehaviour / AssetDatabase kullanmaz.
 /// Aynı (baseSeed, levelIndex, RerollOffset, settings) = aynı level.
-/// Renkler: Color sRGB kabul edilir (proje Gamma). Örnekleme OkLCh'de, karışım Oklab'da (Level.GradientColor).
+/// Renkler: Color sRGB kabul edilir (proje Gamma). Model (v2): merkez + Oklab'da dik iki vektör (açıklık u_L, ton u_h);
+/// köşeler paralelkenar → Level.GradientColor'ın Oklab bilinear karışımı tam doğrusal.
 /// </summary>
 public static class ColorSortGenerator
 {
@@ -25,8 +26,27 @@ public static class ColorSortGenerator
         public int Locked => Fixed + CornerNeighbors + Critical;
     }
 
+    /// <summary>Seçilen renk adayının bilgisi. Yalnızca ölçüm (self-test) için; asset'e yazılmaz.</summary>
+    public struct ColorInfo
+    {
+        public bool Diagonal, Swap;
+        public int SignL, SignH;
+        /// <summary>Son ton (derece, 0..360, sapma dahil).</summary>
+        public float Hue;
+        /// <summary>Merkez OkLCh açıklığı (arka plan kaydırması dahil) ve chroma.</summary>
+        public float CenterL, CenterC;
+        /// <summary>|u_h| = max(kontrast eğrisi, alt sınır).</summary>
+        public float HueVector;
+        public bool OutOfGamut;
+        /// <summary>null: bütün kurallar geçti; değilse ihlal açıklaması.</summary>
+        public string Fails;
+    }
+
     /// <param name="levelIndex">0 tabanlı (Level 1 = 0).</param>
     public static void Fill(Level target, int levelIndex, int baseSeed, GeneratorSettings s)
+        => Fill(target, levelIndex, baseSeed, s, out _);
+
+    public static void Fill(Level target, int levelIndex, int baseSeed, GeneratorSettings s, out ColorInfo info)
     {
         if (target == null) throw new ArgumentNullException(nameof(target));
         if (s == null) throw new ArgumentNullException(nameof(s));
@@ -43,31 +63,14 @@ public static class ColorSortGenerator
         target.Col = size;
         target.BackGroundColor = SampleBackground(rng, s);
 
-        // Köşe renkleri: çamursuz ve eşiği geçen ilk aday; yoksa çamursuzların en iyisi; o da yoksa en iyi aday.
-        Color[] best = null;
-        float bestDE = float.NegativeInfinity;
-        bool bestClean = false;
-        int attempts = Mathf.Max(1, s.MaxAttempts);
-        for (int i = 0; i < attempts; i++)
-        {
-            Color[] corners = SampleCorners(rng, contrast, size, s);
-            bool clean = IsCleanCorners(corners, s);
-            ApplyCorners(target, corners);
-            float de = MinPairwiseDeltaE(target);
-            if ((clean && !bestClean) || (clean == bestClean && de > bestDE))
-            {
-                bestDE = de;
-                best = corners;
-                bestClean = clean;
-            }
-            if (clean && de >= s.MinPairwiseDeltaE) break;
-        }
+        Vector3 bgLab = Oklab.FromSrgb(target.BackGroundColor);
+        Vector3[] best = PickCorners(rng, levelNumber, size, contrast, bgLab, s, out info);
         ApplyCorners(target, best);
-        if (!bestClean || bestDE < s.MinPairwiseDeltaE)
+        if (info.Fails != null)
         {
             Debug.LogWarning(
-                $"[ColorSortGenerator] Level {levelNumber}: {attempts} denemede uygun köşe bulunamadı " +
-                $"(minΔE {bestDE:F2}, eşik {s.MinPairwiseDeltaE:F2}, çamursuz {bestClean}). En iyi aday kullanıldı.");
+                $"[ColorSortGenerator] Level {levelNumber}: {Mathf.Max(1, s.MaxAttempts)} denemede bütün kurallara uyan aday " +
+                $"bulunamadı ({info.Fails}). En iyi aday kullanıldı.");
         }
 
         target.LockedCells = PickLockedCells(target, levelNumber, s);
@@ -80,6 +83,7 @@ public static class ColorSortGenerator
         // Yalnızca bilgi: serbest hücre çokluğu + renk yakınlığı.
         int free = size * size - target.LockedCells.Count;
         float freeNorm = Mathf.Clamp01(free / 64f);
+        float bestDE = MinPairwiseDeltaE(target);
         float closeNorm = Mathf.Clamp01(1f - (bestDE - s.MinPairwiseDeltaE) / Mathf.Max(0.0001f, s.MinPairwiseDeltaE * 3f));
         target.Difficulty = Mathf.Round((0.7f * freeNorm + 0.3f * closeNorm) * 1000f) / 1000f;
     }
@@ -105,11 +109,12 @@ public static class ColorSortGenerator
         return Mathf.Sqrt(minSq) * 100f;
     }
 
-    /// <summary>Köşe çamur kontrolü: orta tonda düşük chroma ya da kahverengi/zeytin bölgesi.</summary>
-    public static bool IsMudCorner(Color c, GeneratorSettings s)
+    /// <summary>Çamur kontrolü: orta tonda düşük chroma ya da kahverengi/zeytin bölgesi.</summary>
+    public static bool IsMud(Color c, GeneratorSettings s) => IsMudLch(Oklab.ToOklch(c), s);
+
+    private static bool IsMudLch(Vector3 lch, GeneratorSettings s)
     {
-        Vector3 lch = Oklab.ToOklch(c);
-        if (lch.x < s.MidToneMaxLightness && lch.y < s.MinCornerChroma) return true;
+        if (lch.x < s.MidToneMaxLightness && lch.y < s.MinCellChroma) return true;
         if (lch.x < s.MudMaxLightness && lch.z >= s.MudHueRange.x && lch.z <= s.MudHueRange.y) return true;
         return false;
     }
@@ -137,52 +142,132 @@ public static class ColorSortGenerator
 
     // ---------------------------------------------------------------- renkler
 
+    private const double GoldenAngle = 137.5;
+
     /// <summary>
-    /// Sıra: TL, TR, BL, BR. Bir eksen (seeded) açıklık, diğeri ton ekseni.
-    /// Aynı açıklık ucundaki köşeler aynı L, aynı ton ucundakiler aynı ton.
+    /// Köşeler (Oklab), sıra: TL, TR, BL, BR. Yönelim ve vektörler level başına bir kez seçilir; denemeler önce ton sapmasını
+    /// (±HueJitter, sonra ±HueJitterWide), son üçte birde merkez L/chroma'yı yeniden örnekler. Hepsi geçen ilk aday döner;
+    /// yoksa en az kural ihlali olan (eşitlikte gamut dışı hücresi az, sonra minΔE büyük) aday ve ihlal açıklaması.
     /// </summary>
-    private static Color[] SampleCorners(System.Random rng, float contrast, int size, GeneratorSettings s)
+    private static Vector3[] PickCorners(System.Random rng, int levelNumber, int size, float contrast, Vector3 bgLab,
+        GeneratorSettings s, out ColorInfo info)
     {
-        double c = contrast;
-        double need = s.MinPairwiseDeltaE / 100.0 * Math.Max(1, size - 1) * s.SpanMargin;
-        double rangeWidth = Math.Max(0.0, s.LightnessRange.y - s.LightnessRange.x);
+        double w = s.LightnessWeight;
+        // Alt sınır; ×1.01 pay: sRGB'ye yazıp geri okumadaki float yuvarlaması eşiğin tam altına düşürmesin.
+        double need = s.MinPairwiseDeltaE / 100.0 * Math.Max(1, size - 1) / Math.Max(1e-4, w) * 1.01;
+        double curve = Lerp(s.HueVectorHard, s.HueVectorEasy, size == 3 ? 1.0 : contrast);
+        double uh = Math.Max(curve, need);
+        double ul = w * uh;
 
-        // Açıklık ekseni
-        double dL = Math.Min(Math.Max(Lerp(s.LightnessSpanHard, s.LightnessSpanEasy, c), need), rangeWidth);
-        double lLow = Lerp(s.LightnessRange.x, s.LightnessRange.y - dL, rng.NextDouble());
-        double lA = lLow, lB = lLow + dL;
-        if (rng.NextDouble() < 0.5) (lA, lB) = (lB, lA);
+        // Yönelim. a: yatay (col), b: dikey (row, row 0 = alt).
+        bool diagonal = rng.NextDouble() < s.GetDiagonalChance(levelNumber);
+        int signL = Sign(rng), signH = Sign(rng);
+        bool swap = rng.NextDouble() < 0.5;
+        if (size == 3) { diagonal = false; signL = 1; swap = false; } // 3x3: düz, açıklık dikey, alt koyu üst açık
 
-        // Ton ekseni: kiriş uzunluğu ≈ 2·C·sin(Δh/2) en az "need" olsun (üst sınır MaxHueSpan).
-        double chroma = s.CornerChroma * Lerp(0.9, 1.1, rng.NextDouble());
-        double hueNeed = 2.0 * Math.Asin(Math.Min(1.0, need / (2.0 * Math.Max(1e-4, chroma)))) * 180.0 / Math.PI;
-        double dH = Math.Min(Math.Max(Lerp(s.HueSpanHard, s.HueSpanEasy, c), hueNeed), s.MaxHueSpan);
-        double hA = rng.NextDouble() * 360.0;
-        double hB = hA + dH * Sign(rng);
+        double hueFamily = s.HueOrigin + levelNumber * GoldenAngle;
+        double centerL = Lerp(s.CenterLightness.x, s.CenterLightness.y, rng.NextDouble());
+        double centerC = Lerp(s.CenterChroma.x, s.CenterChroma.y, rng.NextDouble());
 
-        bool lightnessVertical = rng.NextDouble() < 0.5;
-
-        return new[]
+        Vector3[] best = null;
+        int bestFails = int.MaxValue, bestOut = int.MaxValue;
+        float bestDE = float.NegativeInfinity;
+        info = new ColorInfo { Diagonal = diagonal, Swap = swap, SignL = signL, SignH = signH, HueVector = (float)uh };
+        int attempts = Mathf.Max(1, s.MaxAttempts);
+        for (int i = 0; i < attempts; i++)
         {
-            Corner(top: true, right: false),  // TL
-            Corner(top: true, right: true),   // TR
-            Corner(top: false, right: false), // BL
-            Corner(top: false, right: true),  // BR
-        };
+            double jitter = i < attempts / 3 ? s.HueJitter : s.HueJitterWide;
+            if (i >= attempts * 2 / 3)
+            {
+                centerL = Lerp(s.CenterLightness.x, s.CenterLightness.y, rng.NextDouble());
+                centerC = Lerp(s.CenterChroma.x, s.CenterChroma.y, rng.NextDouble());
+            }
+            double h = (hueFamily + (rng.NextDouble() * 2.0 - 1.0) * jitter) * Math.PI / 180.0;
+            var hueDir = new Vector3(0f, (float)-Math.Sin(h), (float)Math.Cos(h)); // ab düzlemine teğet
+            Vector3 vL = new Vector3((float)(signL * ul), 0f, 0f);
+            Vector3 vH = hueDir * (float)(signH * uh);
+            Vector3 a, b;
+            if (diagonal) { a = (vL + vH) / Mathf.Sqrt(2f); b = (vL - vH) / Mathf.Sqrt(2f); }
+            else { a = vH; b = vL; }
+            if (swap) (a, b) = (b, a);
 
-        Color Corner(bool top, bool right)
-        {
-            double L = lightnessVertical ? (top ? lB : lA) : (right ? lB : lA);
-            double h = lightnessVertical ? (right ? hB : hA) : (top ? hB : hA);
-            return Oklab.FromOklchInGamut(L, chroma, Wrap360(h));
+            // Arka plana yakın hücre varsa merkez açıklığı aşağı kaydırılır.
+            double L = centerL;
+            Vector3[] cells = null;
+            float bgDE = 0f;
+            for (int shift = 0; shift < 4; shift++)
+            {
+                var center = new Vector3((float)L, (float)(centerC * Math.Cos(h)), (float)(centerC * Math.Sin(h)));
+                cells = Cells(center, a, b, size);
+                bgDE = MinDeltaETo(cells, bgLab);
+                if (bgDE >= s.MinBackgroundDeltaE) break;
+                L -= (s.MinBackgroundDeltaE - bgDE) / 100.0 + 0.005;
+            }
+
+            int outCount = 0, mud = 0;
+            foreach (var c in cells)
+            {
+                if (!Oklab.InGamut(c)) outCount++;
+                float C = Mathf.Sqrt(c.y * c.y + c.z * c.z);
+                float hd = Mathf.Atan2(c.z, c.y) * Mathf.Rad2Deg;
+                if (hd < 0f) hd += 360f;
+                if (IsMudLch(new Vector3(c.x, C, hd), s)) mud++;
+            }
+            float de = MinPairwise(cells);
+
+            var why = new List<string>();
+            if (outCount > 0) why.Add($"gamut dışı hücre {outCount}");
+            if (mud > 0) why.Add($"çamur hücre {mud}");
+            if (de < s.MinPairwiseDeltaE) why.Add($"minΔE {de:F2} < {s.MinPairwiseDeltaE:F2}");
+            if (bgDE < s.MinBackgroundDeltaE) why.Add($"arka plan ΔE {bgDE:F2} < {s.MinBackgroundDeltaE:F2}");
+
+            bool better = why.Count < bestFails
+                || (why.Count == bestFails && (outCount < bestOut || (outCount == bestOut && de > bestDE)));
+            if (better)
+            {
+                bestFails = why.Count;
+                bestOut = outCount;
+                bestDE = de;
+                best = new[] { Corner(cells, size, 0, size - 1), Corner(cells, size, size - 1, size - 1),
+                               Corner(cells, size, 0, 0), Corner(cells, size, size - 1, 0) };
+                info.Fails = why.Count == 0 ? null : string.Join(", ", why);
+                info.OutOfGamut = outCount > 0;
+                info.Hue = (float)Wrap360(h * 180.0 / Math.PI);
+                info.CenterL = (float)L;
+                info.CenterC = (float)centerC;
+            }
+            if (why.Count == 0) break;
         }
+        return best;
     }
 
-    private static bool IsCleanCorners(Color[] corners, GeneratorSettings s)
+    /// <summary>Hücre Oklab değerleri, row-major (row 0 = alt): merkez + (x−½)·a + (y−½)·b.</summary>
+    private static Vector3[] Cells(Vector3 center, Vector3 a, Vector3 b, int size)
     {
-        foreach (var c in corners)
-            if (IsMudCorner(c, s)) return false;
-        return true;
+        var cells = new Vector3[size * size];
+        float d = Mathf.Max(1, size - 1);
+        for (int row = 0; row < size; row++)
+            for (int col = 0; col < size; col++)
+                cells[row * size + col] = center + (col / d - 0.5f) * a + (row / d - 0.5f) * b;
+        return cells;
+    }
+
+    private static Vector3 Corner(Vector3[] cells, int size, int col, int row) => cells[row * size + col];
+
+    private static float MinPairwise(Vector3[] labs)
+    {
+        float minSq = float.PositiveInfinity;
+        for (int i = 0; i < labs.Length; i++)
+            for (int j = i + 1; j < labs.Length; j++)
+                minSq = Mathf.Min(minSq, (labs[i] - labs[j]).sqrMagnitude);
+        return Mathf.Sqrt(minSq) * 100f;
+    }
+
+    private static float MinDeltaETo(Vector3[] labs, Vector3 target)
+    {
+        float minSq = float.PositiveInfinity;
+        foreach (var c in labs) minSq = Mathf.Min(minSq, (c - target).sqrMagnitude);
+        return Mathf.Sqrt(minSq) * 100f;
     }
 
     private static Color SampleBackground(System.Random rng, GeneratorSettings s)
@@ -193,12 +278,12 @@ public static class ColorSortGenerator
         return Oklab.FromOklchInGamut(L, C, h);
     }
 
-    private static void ApplyCorners(Level l, Color[] c)
+    private static void ApplyCorners(Level l, Vector3[] c)
     {
-        l.TopLeftColor = c[0];
-        l.TopRightColor = c[1];
-        l.BottomLeftColor = c[2];
-        l.BottomRightColor = c[3];
+        l.TopLeftColor = Oklab.ToSrgb(c[0]);
+        l.TopRightColor = Oklab.ToSrgb(c[1]);
+        l.BottomLeftColor = Oklab.ToSrgb(c[2]);
+        l.BottomRightColor = Oklab.ToSrgb(c[3]);
     }
 
     // ---------------------------------------------------------------- kilitler
@@ -207,6 +292,7 @@ public static class ColorSortGenerator
     /// Kilit sayıları. Denklemli boyutlarda (5x5+):
     /// A = N² − P, F = round(A·(s + (1−s)·t)), E = A − F, C = round(E·k),
     /// K = E − C (maksimuma ve çift sayıya indirilir, artan C'ye). Diğerlerinde: P + eski kritik sayısı.
+    /// Tek sayı kuralı (en son): C tekse son kritik kilit köşe yakınına (K + 1); kapasite doluysa serbest (F + 1).
     /// </summary>
     public static LockPlan GetLockPlan(int levelNumber, GeneratorSettings s)
     {
@@ -218,6 +304,7 @@ public static class ColorSortGenerator
         int p = Mathf.Min(FixedCells(size, rule).Count, maxLocked);
         int a = n - p;
         int k = 0, c;
+        int maxK = Mathf.Min(rule.MaxCornerNeighbors, CornerNeighborOrder(size, rule.NeighborKind).Count);
 
         if (rule.UseEquation)
         {
@@ -227,7 +314,6 @@ public static class ColorSortGenerator
             int e = a - f;
             c = GeneratorSettings.RoundHalfUp(e * (double)s.CriticalShare);
             k = e - c;
-            int maxK = Mathf.Min(rule.MaxCornerNeighbors, CornerNeighborOrder(size, rule.NeighborKind).Count);
             k = Mathf.Min(k, maxK);
             k -= k % 2; // simetri: 180° çiftler
             c = e - k;
@@ -242,10 +328,17 @@ public static class ColorSortGenerator
         if (over > 0) { int d = Mathf.Min(over, c); c -= d; over -= d; }
         while (over > 0 && k >= 2) { k -= 2; over -= 2; }
 
+        // Tek sayı kuralı: kritik kilitler hep 180° simetrik çift.
+        if (c % 2 == 1)
+        {
+            c--;
+            if (k < maxK) k++;
+        }
+
         return new LockPlan { Size = size, Fixed = p, CornerNeighbors = k, Critical = c, Free = n - p - k - c };
     }
 
-    /// <summary>Renkten bağımsız kilitler: sabit desen + köşe yakını (180° simetrik çiftler).</summary>
+    /// <summary>Renkten bağımsız kilitler: sabit desen + köşe yakını (180° simetrik çiftler; K tekse son hücre eşsiz).</summary>
     public static HashSet<Vector2Int> PatternCells(int size, int levelNumber, GeneratorSettings s)
     {
         LockPlan plan = GetLockPlan(levelNumber, s);
@@ -311,12 +404,12 @@ public static class ColorSortGenerator
         return list;
     }
 
-    /// <summary>Desen + kritik kilitler. Vector2Int(row, col), sıralı. Köşe renkleri atanmış olmalı.</summary>
+    /// <summary>Desen + kritik kilitler. Vector2Int(row, col), sıralı.</summary>
     private static List<Vector2Int> PickLockedCells(Level l, int levelNumber, GeneratorSettings s)
     {
         LockPlan plan = GetLockPlan(levelNumber, s);
         var locked = PatternCells(l.Row, levelNumber, s);
-        if (plan.Critical > 0) AddCriticalCells(l, locked, plan.Critical);
+        if (plan.Critical > 0) AddCriticalCells(l.Row, locked, plan.Critical);
 
         var result = new List<Vector2Int>(locked);
         result.Sort((a, b) => a.x != b.x ? a.x.CompareTo(b.x) : a.y.CompareTo(b.y));
@@ -324,43 +417,55 @@ public static class ColorSortGenerator
     }
 
     /// <summary>
-    /// Açgözlü: serbest hücreler arasında diğer serbest hücrelere en küçük ΔE'ye sahip olanı kilitle, tekrarla.
-    /// Eşitlikte row-major sırada ilk hücre.
+    /// Çiftler halinde: 180° simetrik eşi de serbest olan hücreler arasından mevcut kilitlere en uzak olanı (en yakın kilide
+    /// Öklid mesafesi en büyük) eşiyle birlikte kilitle, tekrarla. Hücre ve eşi hiçbir kilide yatay/dikey komşu olamaz;
+    /// böyle aday yoksa kural gözetilmeden en uzak aday seçilir (self-test uyarır). Eşitlikte row-major ilk hücre.
     /// </summary>
-    private static void AddCriticalCells(Level l, HashSet<Vector2Int> locked, int count)
+    private static void AddCriticalCells(int size, HashSet<Vector2Int> locked, int count)
     {
-        int rows = l.Row, cols = l.Col, n = rows * cols;
-        var labs = new Vector3[n];
-        var isLocked = new bool[n];
-        for (int row = 0; row < rows; row++)
-            for (int col = 0; col < cols; col++)
-            {
-                int i = row * cols + col;
-                labs[i] = Oklab.FromSrgb(Level.GradientColor(l, row, col));
-                isLocked[i] = locked.Contains(new Vector2Int(row, col));
-            }
-
-        for (int k = 0; k < count; k++)
+        int last = size - 1;
+        for (int added = 0; added < count; added += 2)
         {
-            int best = -1;
-            float bestSq = float.PositiveInfinity;
-            for (int i = 0; i < n; i++)
-            {
-                if (isLocked[i]) continue;
-                float minSq = float.PositiveInfinity;
-                for (int j = 0; j < n; j++)
+            Vector2Int bestFree = new Vector2Int(-1, -1), bestAny = bestFree;
+            int bestFreeD = -1, bestAnyD = -1;
+            for (int row = 0; row < size; row++)
+                for (int col = 0; col < size; col++)
                 {
-                    if (j == i || isLocked[j]) continue;
-                    float d = (labs[i] - labs[j]).sqrMagnitude;
-                    if (d < minSq) minSq = d;
+                    var p = new Vector2Int(row, col);
+                    var q = new Vector2Int(last - row, last - col);
+                    if (p == q || locked.Contains(p) || locked.Contains(q)) continue;
+                    int d = NearestLockSq(p, locked);
+                    if (d > bestAnyD) { bestAnyD = d; bestAny = p; }
+                    if (d > bestFreeD && !TouchesLock(p, locked) && !TouchesLock(q, locked) && !Orthogonal(p, q))
+                    {
+                        bestFreeD = d;
+                        bestFree = p;
+                    }
                 }
-                if (minSq < bestSq) { bestSq = minSq; best = i; }
-            }
-            if (best < 0) break;
-            isLocked[best] = true;
-            locked.Add(new Vector2Int(best / cols, best % cols));
+            Vector2Int pick = bestFreeD >= 0 ? bestFree : bestAny;
+            if (bestAnyD < 0) break;
+            locked.Add(pick);
+            if (added + 1 < count) locked.Add(new Vector2Int(last - pick.x, last - pick.y));
         }
     }
+
+    private static int NearestLockSq(Vector2Int p, HashSet<Vector2Int> locked)
+    {
+        int best = int.MaxValue;
+        foreach (var l in locked)
+        {
+            int dx = l.x - p.x, dy = l.y - p.y;
+            best = Math.Min(best, dx * dx + dy * dy);
+        }
+        return best;
+    }
+
+    /// <summary>p'nin yatay/dikey komşularından biri kilitli mi.</summary>
+    public static bool TouchesLock(Vector2Int p, HashSet<Vector2Int> locked)
+        => locked.Contains(p + Vector2Int.up) || locked.Contains(p + Vector2Int.down)
+        || locked.Contains(p + Vector2Int.left) || locked.Contains(p + Vector2Int.right);
+
+    private static bool Orthogonal(Vector2Int p, Vector2Int q) => Math.Abs(p.x - q.x) + Math.Abs(p.y - q.y) == 1;
 
     // ---------------------------------------------------------------- yardımcılar
 

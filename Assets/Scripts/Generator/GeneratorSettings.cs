@@ -94,27 +94,30 @@ public class GeneratorSettings : ScriptableObject
     [Range(0f, 1f)] public float ContrastStart = 1f;
     [Range(0f, 1f)] public float ContrastEnd = 0.3f;
 
-    [Header("Renk (OkLCh): bir eksen açıklık, diğer eksen ton")]
-    [Tooltip("Köşe açıklıklarının izinli aralığı.")]
-    public Vector2 LightnessRange = new Vector2(0.40f, 0.92f);
-    [Tooltip("Açıklık farkı, kolay (kontrast 1).")]
-    public float LightnessSpanEasy = 0.50f;
-    [Tooltip("Açıklık farkı, zor (kontrast 0).")]
-    public float LightnessSpanHard = 0.25f;
-    [Tooltip("Ton kayması (derece), kolay.")]
-    public float HueSpanEasy = 120f;
-    [Tooltip("Ton kayması (derece), zor.")]
-    public float HueSpanHard = 60f;
-    [Tooltip("Ton kaymasının üst sınırı (derece).")]
-    public float MaxHueSpan = 120f;
-    [Tooltip("Köşe chroma hedefi (gamut gerektirirse düşer).")]
-    public float CornerChroma = 0.13f;
-    [Tooltip("Büyük gridde komşu adımı eşik altına düşmesin: gereken aralık = eşik × (N−1) × bu pay.")]
-    public float SpanMargin = 1.2f;
+    [Header("Renk v2: merkez + Oklab'da dik iki vektör (açıklık u_L, ton u_h)")]
+    [Tooltip("Merkez rengin OkLCh açıklık aralığı.")]
+    public Vector2 CenterLightness = new Vector2(0.55f, 0.72f);
+    [Tooltip("Merkez rengin OkLCh chroma aralığı.")]
+    public Vector2 CenterChroma = new Vector2(0.10f, 0.14f);
+    [Tooltip("Ton ailesi: h = HueOrigin + L·137.5° + sapma.")]
+    public float HueOrigin = 0f;
+    [Tooltip("Seeded ton sapması (derece, ±). Gamut sığmazsa HueJitterWide'a genişler.")]
+    public float HueJitter = 15f;
+    public float HueJitterWide = 30f;
+    [Tooltip("|u_L| = w·|u_h|.")]
+    public float LightnessWeight = 0.8f;
+    [Tooltip("|u_h| (Oklab uzunluğu), kontrast 1 (kolay).")]
+    public float HueVectorEasy = 0.16f;
+    [Tooltip("|u_h| (Oklab uzunluğu), kontrast 0 (zor). Alt sınır: eşik × (N−1) / w.")]
+    public float HueVectorHard = 0.10f;
+    [Tooltip("Bu level'dan önce yönelim hep düz.")]
+    public int DiagonalFromLevel = 21;
+    [Tooltip("Çapraz yönelim olasılığı: DiagonalFromLevel'da x, LevelSpan'de y.")]
+    public Vector2 DiagonalChance = new Vector2(0.10f, 0.50f);
 
-    [Header("Çamur yasağı (köşeler)")]
+    [Header("Çamur yasağı (bütün hücreler)")]
     [Tooltip("Orta tonlarda (L < MidToneMaxLightness) en düşük chroma.")]
-    public float MinCornerChroma = 0.06f;
+    public float MinCellChroma = 0.06f;
     public float MidToneMaxLightness = 0.80f;
     [Tooltip("Kahverengi/zeytin ton aralığı (derece); bu tonlarda L < MudMaxLightness yasak.")]
     public Vector2 MudHueRange = new Vector2(40f, 115f);
@@ -124,6 +127,8 @@ public class GeneratorSettings : ScriptableObject
     [Tooltip("Herhangi iki hücre arasındaki minimum Oklab ΔE (x100). JND ≈ 2. 8x8'de ~3.5 üstü gamut nedeniyle zor.")]
     public float MinPairwiseDeltaE = 3f;
     public int MaxAttempts = 200;
+    [Tooltip("Her hücrenin arka plana en düşük Oklab ΔE'si (x100).")]
+    public float MinBackgroundDeltaE = 6f;
 
     [Header("Arka plan (açık nötr, OkLCh)")]
     public Vector2 BackgroundLightness = new Vector2(0.93f, 0.98f);
@@ -164,6 +169,14 @@ public class GeneratorSettings : ScriptableObject
 
     /// <summary>Yarım yukarı yuvarlama (banker's rounding değil).</summary>
     public static int RoundHalfUp(double x) => (int)Math.Floor(x + 0.5 + 1e-9);
+
+    /// <summary>Çapraz yönelim olasılığı; DiagonalFromLevel'dan önce 0.</summary>
+    public float GetDiagonalChance(int levelNumber)
+    {
+        if (levelNumber < DiagonalFromLevel) return 0f;
+        int span = Mathf.Max(1, LevelSpan - DiagonalFromLevel);
+        return Mathf.Lerp(DiagonalChance.x, DiagonalChance.y, (float)(levelNumber - DiagonalFromLevel) / span);
+    }
 
     public float GetContrast(int levelNumber)
     {
