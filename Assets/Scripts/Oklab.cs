@@ -13,6 +13,15 @@ public static class Oklab
     /// <summary>Oklab noktası sRGB gamutu içinde mi (kırpmasız).</summary>
     public static bool InGamut(Vector3 lab) => ToLinearRgb(lab.x, lab.y, lab.z, out _);
 
+    /// <summary>Gamut payı: doğrusal RGB kanallarının [0,1] sınırlarına en küçük uzaklığı; gamut dışındaysa negatif.</summary>
+    public static float GamutMargin(Vector3 lab)
+    {
+        ToLinearRgb(lab.x, lab.y, lab.z, out var c);
+        double m = Math.Min(Math.Min(c.r, c.g), c.b);
+        m = Math.Min(m, 1.0 - Math.Max(Math.Max(c.r, c.g), c.b));
+        return (float)m;
+    }
+
     private static Vector3 FromLinearRgb(double r, double g, double b)
     {
         double l = Cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);

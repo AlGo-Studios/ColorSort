@@ -31,8 +31,10 @@ public static class ColorSortGenerator
     {
         public bool Diagonal, Swap;
         public int SignL, SignH;
-        /// <summary>Son ton (derece, 0..360, sapma dahil).</summary>
-        public float Hue;
+        /// <summary>Altın açı ham tonu (sapmasız), seeded sapma ve son ton (derece, 0..360).</summary>
+        public float RawHue, Jitter, Hue;
+        /// <summary>Adayın bulunduğu aşama: 0 seeded sapma, 1 ±HueJitterWide genişleme, 2 geçen aday yok (en iyi aday).</summary>
+        public int Phase;
         /// <summary>Merkez OkLCh açıklığı (arka plan kaydırması dahil) ve chroma.</summary>
         public float CenterL, CenterC;
         /// <summary>|u_h| = max(kontrast eğrisi, alt sınır).</summary>
@@ -69,7 +71,7 @@ public static class ColorSortGenerator
         if (info.Fails != null)
         {
             Debug.LogWarning(
-                $"[ColorSortGenerator] Level {levelNumber}: {Mathf.Max(1, s.MaxAttempts)} denemede bütün kurallara uyan aday " +
+                $"[ColorSortGenerator] Level {levelNumber}: taramada bütün kurallara uyan aday " +
                 $"bulunamadı ({info.Fails}). En iyi aday kullanıldı.");
         }
 
@@ -144,10 +146,16 @@ public static class ColorSortGenerator
 
     private const double GoldenAngle = 137.5;
 
+    // Deterministik tarama ızgarası: merkez açıklığı × chroma, genişlemede ton adımı.
+    private const int CenterLightnessSteps = 8, CenterChromaSteps = 5;
+    private const double WideHueStep = 5.0;
+
     /// <summary>
-    /// Köşeler (Oklab), sıra: TL, TR, BL, BR. Yönelim ve vektörler level başına bir kez seçilir; denemeler önce ton sapmasını
-    /// (±HueJitter, sonra ±HueJitterWide), son üçte birde merkez L/chroma'yı yeniden örnekler. Hepsi geçen ilk aday döner;
-    /// yoksa en az kural ihlali olan (eşitlikte gamut dışı hücresi az, sonra minΔE büyük) aday ve ihlal açıklaması.
+    /// Köşeler (Oklab), sıra: TL, TR, BL, BR. Seed yalnızca yönelimi ve ton sapmasını belirler; merkez sabit ızgarada taranır.
+    /// Aşama 0: ham ton + seeded sapma, merkez L × C ızgarası. Geçen aday yoksa aşama 1: ham ton ± HueJitterWide (WideHueStep
+    /// adımlarla) × aynı ızgara. Bir aşamada bütün kuralları geçen adaylar arasından gamut payı en büyük olan seçilir
+    /// (eşitlikte ilk). Hiç geçen yoksa en az kural ihlali olan (eşitlikte gamut dışı hücresi az, sonra minΔE büyük) aday
+    /// ve ihlal açıklaması döner.
     /// </summary>
     private static Vector3[] PickCorners(System.Random rng, int levelNumber, int size, float contrast, Vector3 bgLab,
         GeneratorSettings s, out ColorInfo info)
@@ -165,78 +173,115 @@ public static class ColorSortGenerator
         bool swap = rng.NextDouble() < 0.5;
         if (size == 3) { diagonal = false; signL = 1; swap = false; } // 3x3: düz, açıklık dikey, alt koyu üst açık
 
-        double hueFamily = s.HueOrigin + levelNumber * GoldenAngle;
-        double centerL = Lerp(s.CenterLightness.x, s.CenterLightness.y, rng.NextDouble());
-        double centerC = Lerp(s.CenterChroma.x, s.CenterChroma.y, rng.NextDouble());
+        double rawHue = Wrap360(s.HueOrigin + levelNumber * GoldenAngle);
+        double jitter = (rng.NextDouble() * 2.0 - 1.0) * s.HueJitter;
 
-        Vector3[] best = null;
+        var wide = new List<double>();
+        for (double d = -s.HueJitterWide; d <= s.HueJitterWide + 1e-6; d += WideHueStep) wide.Add(d);
+        var phases = new[] { new List<double> { jitter }, wide };
+
+        Vector3[] best = null, bestPass = null;
         int bestFails = int.MaxValue, bestOut = int.MaxValue;
-        float bestDE = float.NegativeInfinity;
-        info = new ColorInfo { Diagonal = diagonal, Swap = swap, SignL = signL, SignH = signH, HueVector = (float)uh };
-        int attempts = Mathf.Max(1, s.MaxAttempts);
-        for (int i = 0; i < attempts; i++)
+        float bestDE = float.NegativeInfinity, bestMargin = float.NegativeInfinity;
+        info = new ColorInfo
         {
-            double jitter = i < attempts / 3 ? s.HueJitter : s.HueJitterWide;
-            if (i >= attempts * 2 / 3)
-            {
-                centerL = Lerp(s.CenterLightness.x, s.CenterLightness.y, rng.NextDouble());
-                centerC = Lerp(s.CenterChroma.x, s.CenterChroma.y, rng.NextDouble());
-            }
-            double h = (hueFamily + (rng.NextDouble() * 2.0 - 1.0) * jitter) * Math.PI / 180.0;
-            var hueDir = new Vector3(0f, (float)-Math.Sin(h), (float)Math.Cos(h)); // ab düzlemine teğet
-            Vector3 vL = new Vector3((float)(signL * ul), 0f, 0f);
-            Vector3 vH = hueDir * (float)(signH * uh);
-            Vector3 a, b;
-            if (diagonal) { a = (vL + vH) / Mathf.Sqrt(2f); b = (vL - vH) / Mathf.Sqrt(2f); }
-            else { a = vH; b = vL; }
-            if (swap) (a, b) = (b, a);
+            Diagonal = diagonal, Swap = swap, SignL = signL, SignH = signH, HueVector = (float)uh,
+            RawHue = (float)rawHue, Jitter = (float)jitter, Phase = 2,
+        };
+        ColorInfo passInfo = info;
 
-            // Arka plana yakın hücre varsa merkez açıklığı aşağı kaydırılır.
-            double L = centerL;
-            Vector3[] cells = null;
-            float bgDE = 0f;
-            for (int shift = 0; shift < 4; shift++)
+        for (int phase = 0; phase < phases.Length && bestPass == null; phase++)
+        {
+            foreach (double offset in phases[phase])
             {
-                var center = new Vector3((float)L, (float)(centerC * Math.Cos(h)), (float)(centerC * Math.Sin(h)));
-                cells = Cells(center, a, b, size);
-                bgDE = MinDeltaETo(cells, bgLab);
-                if (bgDE >= s.MinBackgroundDeltaE) break;
-                L -= (s.MinBackgroundDeltaE - bgDE) / 100.0 + 0.005;
-            }
+                double h = (rawHue + offset) * Math.PI / 180.0;
+                var hueDir = new Vector3(0f, (float)-Math.Sin(h), (float)Math.Cos(h)); // ab düzlemine teğet
+                Vector3 vL = new Vector3((float)(signL * ul), 0f, 0f);
+                Vector3 vH = hueDir * (float)(signH * uh);
+                Vector3 a, b;
+                if (diagonal) { a = (vL + vH) / Mathf.Sqrt(2f); b = (vL - vH) / Mathf.Sqrt(2f); }
+                else { a = vH; b = vL; }
+                if (swap) (a, b) = (b, a);
 
-            int outCount = 0, mud = 0;
-            foreach (var c in cells)
-            {
-                if (!Oklab.InGamut(c)) outCount++;
-                float C = Mathf.Sqrt(c.y * c.y + c.z * c.z);
-                float hd = Mathf.Atan2(c.z, c.y) * Mathf.Rad2Deg;
-                if (hd < 0f) hd += 360f;
-                if (IsMudLch(new Vector3(c.x, C, hd), s)) mud++;
-            }
-            float de = MinPairwise(cells);
+                for (int li = 0; li < CenterLightnessSteps; li++)
+                    for (int ci = 0; ci < CenterChromaSteps; ci++)
+                    {
+                        double centerL = Lerp(s.CenterLightness.x, s.CenterLightness.y, li / (double)(CenterLightnessSteps - 1));
+                        double centerC = Lerp(s.CenterChroma.x, s.CenterChroma.y, ci / (double)(CenterChromaSteps - 1));
 
-            var why = new List<string>();
-            if (outCount > 0) why.Add($"gamut dışı hücre {outCount}");
-            if (mud > 0) why.Add($"çamur hücre {mud}");
-            if (de < s.MinPairwiseDeltaE) why.Add($"minΔE {de:F2} < {s.MinPairwiseDeltaE:F2}");
-            if (bgDE < s.MinBackgroundDeltaE) why.Add($"arka plan ΔE {bgDE:F2} < {s.MinBackgroundDeltaE:F2}");
+                        // Arka plana yakın hücre varsa merkez açıklığı aşağı kaydırılır.
+                        double L = centerL;
+                        Vector3[] cells = null;
+                        float bgDE = 0f;
+                        for (int shift = 0; shift < 4; shift++)
+                        {
+                            var center = new Vector3((float)L, (float)(centerC * Math.Cos(h)), (float)(centerC * Math.Sin(h)));
+                            cells = Cells(center, a, b, size);
+                            bgDE = MinDeltaETo(cells, bgLab);
+                            if (bgDE >= s.MinBackgroundDeltaE) break;
+                            L -= (s.MinBackgroundDeltaE - bgDE) / 100.0 + 0.005;
+                        }
 
-            bool better = why.Count < bestFails
-                || (why.Count == bestFails && (outCount < bestOut || (outCount == bestOut && de > bestDE)));
-            if (better)
-            {
-                bestFails = why.Count;
-                bestOut = outCount;
-                bestDE = de;
-                best = new[] { Corner(cells, size, 0, size - 1), Corner(cells, size, size - 1, size - 1),
-                               Corner(cells, size, 0, 0), Corner(cells, size, size - 1, 0) };
-                info.Fails = why.Count == 0 ? null : string.Join(", ", why);
-                info.OutOfGamut = outCount > 0;
-                info.Hue = (float)Wrap360(h * 180.0 / Math.PI);
-                info.CenterL = (float)L;
-                info.CenterC = (float)centerC;
+                        int outCount = 0, mud = 0;
+                        float margin = float.PositiveInfinity;
+                        foreach (var c in cells)
+                        {
+                            float m = Oklab.GamutMargin(c);
+                            margin = Mathf.Min(margin, m);
+                            if (!Oklab.InGamut(c)) outCount++;
+                            float C = Mathf.Sqrt(c.y * c.y + c.z * c.z);
+                            float hd = Mathf.Atan2(c.z, c.y) * Mathf.Rad2Deg;
+                            if (hd < 0f) hd += 360f;
+                            if (IsMudLch(new Vector3(c.x, C, hd), s)) mud++;
+                        }
+                        float de = MinPairwise(cells);
+
+                        var why = new List<string>();
+                        if (outCount > 0) why.Add($"gamut dışı hücre {outCount}");
+                        if (mud > 0) why.Add($"çamur hücre {mud}");
+                        if (de < s.MinPairwiseDeltaE) why.Add($"minΔE {de:F2} < {s.MinPairwiseDeltaE:F2}");
+                        if (bgDE < s.MinBackgroundDeltaE) why.Add($"arka plan ΔE {bgDE:F2} < {s.MinBackgroundDeltaE:F2}");
+
+                        var corners = new[] { Corner(cells, size, 0, size - 1), Corner(cells, size, size - 1, size - 1),
+                                              Corner(cells, size, 0, 0), Corner(cells, size, size - 1, 0) };
+                        if (why.Count == 0)
+                        {
+                            if (margin > bestMargin)
+                            {
+                                bestMargin = margin;
+                                bestPass = corners;
+                                passInfo.Fails = null;
+                                passInfo.OutOfGamut = false;
+                                passInfo.Hue = (float)Wrap360(h * 180.0 / Math.PI);
+                                passInfo.CenterL = (float)L;
+                                passInfo.CenterC = (float)centerC;
+                                passInfo.Phase = phase;
+                            }
+                            continue;
+                        }
+
+                        bool better = why.Count < bestFails
+                            || (why.Count == bestFails && (outCount < bestOut || (outCount == bestOut && de > bestDE)));
+                        if (better)
+                        {
+                            bestFails = why.Count;
+                            bestOut = outCount;
+                            bestDE = de;
+                            best = corners;
+                            info.Fails = string.Join(", ", why);
+                            info.OutOfGamut = outCount > 0;
+                            info.Hue = (float)Wrap360(h * 180.0 / Math.PI);
+                            info.CenterL = (float)L;
+                            info.CenterC = (float)centerC;
+                        }
+                    }
             }
-            if (why.Count == 0) break;
+        }
+
+        if (bestPass != null)
+        {
+            info = passInfo;
+            return bestPass;
         }
         return best;
     }

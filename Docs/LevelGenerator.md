@@ -184,12 +184,12 @@ Koordinatlar `(row, col)`, row 0 = alt satır. Bant ilerlemesi `t = (L − bantB
    - Boyut tablosu (varsayılan: L1–5 3x3, L6–20 4x4, L21–45 5x5, L46–65 6x6, L66–85 7x7, L86–100 8x8).
    - `LockRules` (boyut başına: sabit desen, köşe yakını tipi + maksimum, denklem kullanımı, 4x4 için kritik start/end), `FreeRatioStart` (s = 0.75), `CriticalShare` (k = 0.4); bkz. Kilit sistemi.
    - Renk: `contrastStart/End` (100 level boyunca), açıklık/ton aralıkları (kolay/zor), `MaxHueSpan`, chroma, çamur yasağı eşikleri; bkz. Renk.
-   - Doğrulama ve arka plan: `minPairwiseDeltaE`, `maxAttempts` (200), açık BG aralığı.
+   - Doğrulama ve arka plan: `minPairwiseDeltaE`, `maxAttempts` (200; v2 Aşama 3a'da kaldırıldı, bkz. 11), açık BG aralığı.
 4. **`Assets/Scripts/Generator/ColorSortGenerator.cs`** (yeni, saf C# static sınıf; MonoBehaviour ve AssetDatabase yok)
    - `void Fill(Level target, int levelIndex, int baseSeed, GeneratorSettings s)` — `RerollOffset` target'tan okunur.
    - Seed: deterministik integer hash(baseSeed, levelIndex, rerollOffset) (`string.GetHashCode` değil) → `new System.Random(seed)`; kullanılan seed `Level.Seed`'e yazılır. Aynı girdi = aynı level.
    - **Köşe renkleri:** OkLCh'de seeded örnekleme; bir eksen açıklık, diğer eksen ton (bkz. 5. Renk). Gamma proje → `Color` sRGB kabul edilir.
-   - **Doğrulama döngüsü:** `minPairwiseΔE ≥ eşik` (hiçbir iki hücre aynı görünmez). Başarısızsa deneme artar; `maxAttempts` aşılırsa en iyi aday + Console uyarısı.
+   - **Doğrulama döngüsü:** `minPairwiseΔE ≥ eşik` (hiçbir iki hücre aynı görünmez). Başarısızsa deneme artar; `maxAttempts` aşılırsa en iyi aday + Console uyarısı. (v2: deterministik tarama, bkz. 11 Aşama 3a.)
    - **Kilitli hücreler:** sabit desen + (5x5+ için denklemle) köşe yakını + kritik kilitler (bkz. 5. Kilit sistemi).
    - `public static LockPlan GetLockPlan(int levelNumber, GeneratorSettings s)` — P, K, C, F sayıları (renkten bağımsız). **En az 2 serbest hücre** garantisi. `LockedCells` = Vector2Int(**row, col**), sıralı.
    - `public static HashSet<Vector2Int> PatternCells(int size, int levelNumber, GeneratorSettings s)` — sabit desen + köşe yakını (renkten bağımsız kısım); self-test için.
@@ -394,7 +394,7 @@ Oklab bilinear karışımı tam doğrusal olur → `hücre = merkez + (x−½)·
 | Algısal denge | `LightnessWeight` w (varsayılan 0.8): `|u_L| = w·|u_h|` (aynı ΔE'de açıklık farkı daha belirgin göründüğü için). Genel bakışta gözle ayarlanır |
 | Kontrast | `|u_h| = max(kontrast eğrisi, eşik × (N−1) / w)`; büyük gridlerde alt sınıra yapışır (bilinen sınır, madde 11) |
 | Merkez | L 0.55–0.72, chroma 0.10–0.14 |
-| Gamut | **Bütün hücreler** sRGB içinde olmalı (kırpma yok; gamut Oklab'da dışbükey değil, yalnızca köşe yetmez). Sığmazsa: sapma ±30°'ye genişler → merkez L/chroma yeniden örneklenir → yine olmazsa en iyi aday + uyarı. Eşik altına inilmez |
+| Gamut | **Bütün hücreler** sRGB içinde olmalı (kırpma yok; gamut Oklab'da dışbükey değil, yalnızca köşe yetmez). Arama deterministik (Aşama 3a): önce ham ton + seeded sapmada, geçen yoksa ham ton ±30° (5° adım) genişlemede; her tonda merkez açıklığı × chroma sabit ızgarada (8 × 5) taranır. Bütün kuralları geçenlerden **gamut payı** (doğrusal RGB kanallarının [0,1] sınırına en küçük uzaklığı) en büyük olan seçilir; hiç geçen yoksa en iyi aday + uyarı. Seed yalnızca yönelimi, sapmayı ve arka planı belirler. Eşik altına inilmez |
 | Çamur | Kurallar (orta tonda düşük chroma, kahverengi/zeytin) köşelere değil **bütün hücrelere** uygulanır |
 | Renk körlüğü | Renk körlüğü bu sürümde hesaba katılmıyor; gerekirse ayrı erişilebilirlik konusu. (Aşama 2'de kaldırıldı: `CvdThresholdRatio`, `Oklab.SimulateCvd`, üretimdeki kontrol.) |
 | Arka plan | Her hücrenin arka plana ΔE'si ≥ `MinBackgroundDeltaE` (varsayılan 6); değilse merkez açıklığı aşağı kaydırılır |
@@ -443,8 +443,22 @@ Oklab bilinear karışımı tam doğrusal olur → `hücre = merkez + (x−½)·
 - **Level başına döküm:** `Docs/selftest_v2_asama2.md` (her self-test çalıştırmasında yeniden yazılır; aynısı konsolda).
   Her level için yönelim, son ton, merkez L/C, geçmeyen kurallar, minΔE, adım oranı, hedef |u_h| ve o tonda sığan en büyük
   |u_h|; ayrıca grid boyutuna ve 30°'lik ton dilimlerine göre kural başına hata tabloları.
-- Planda olup bu aşamada **eklenmeyenler:** 3x3 kuralı (düz, açıklık dikey) ve 3x3/4x4 düz kontrolü, çapraz oranının eğriye
-  yakınlığı, kritik kilit simetrisi.
+- Planda olup bu aşamada eklenmeyen ölçütler (3x3 kuralı, 3x3/4x4 düz, çapraz oranı, kritik kilit simetrisi) Aşama 3a'da eklendi.
+
+**Aşama 3a — Ton dağılımı ve arama (hata ayıklama)** — ✅ (2026-12-10); `GeneratorSettings` değerleri değişmedi
+- **Ton dağılımı:** Altın açı ham tonu (`HueOrigin + L·137.5°`, sapmasız) 30°'lik dilimlerde düzgün (8–10 level/dilim);
+  **hata yok, formül değişmedi.** 137.507764° ile histogram aynı (100 level'da fark < 1°). Son tondaki yığılma
+  (ör. 180–210° 20 level, 210–240° 1) aramadan geliyor: (1) genişleme aşamasında geçen adayların çoğu tam ±30° sınırında
+  seçiliyor (gamut payı en büyük ton pencerenin dışında kalıyor); (2) geçen aday yoksa "en iyi aday" sıralaması ihlal
+  sayısına baktığı için yalnızca çamur ihlali olan tonu (60–90°) gamut + minΔE ihlali olana tercih ediyor. Raporlandı, değiştirilmedi.
+- **Arama:** 200 rastgele deneme yerine deterministik tarama (bkz. Kararlar → Gamut). `MaxAttempts` alanı kaldırıldı
+  (kullanılmıyor). `Oklab.GamutMargin` eklendi. Merkez L/C artık seed'den gelmiyor; reroll yalıtımı korunuyor (self-test).
+- **Eklenen ölçütler:** 3x3 kuralı (düz, açıklık dikey, alt koyu üst açık, |u_h| = `HueVectorEasy`), 3x3/4x4 hep düz,
+  çapraz oranı eğriye yakın (`DiagonalFromLevel`'dan itibaren iki yarıda gözlenen çapraz sayısı Σp ± 2σ içinde),
+  kritik kilitler 180° simetrik çift.
+- Döküm: her level için ham ton, sapma, son ton, aşama (seeded / ±30° / aday yok); ham ve son ton histogramları;
+  gamut hataları **fiziksel** (o tonda ince ızgarada sığan en büyük |u_h| < hedef) ve **arama** (sığan ≥ hedef) diye ayrılır.
+  Dosya: `Docs/selftest_v2_asama3a.md` (Aşama 2 dökümü `Docs/selftest_v2_asama2.md` olarak kalır).
 
 **Aşama 3 — Görsel inceleme ve kayıt**
 - Generate All → genel bakış; `LightnessWeight` ve eşikler gözle ayarlanır. Save (GUID korunur).

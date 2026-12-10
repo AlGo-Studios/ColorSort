@@ -126,7 +126,6 @@ public class GeneratorSettings : ScriptableObject
     [Header("Doğrulama")]
     [Tooltip("Herhangi iki hücre arasındaki minimum Oklab ΔE (x100). JND ≈ 2. 8x8'de ~3.5 üstü gamut nedeniyle zor.")]
     public float MinPairwiseDeltaE = 3f;
-    public int MaxAttempts = 200;
     [Tooltip("Her hücrenin arka plana en düşük Oklab ΔE'si (x100).")]
     public float MinBackgroundDeltaE = 6f;
 
