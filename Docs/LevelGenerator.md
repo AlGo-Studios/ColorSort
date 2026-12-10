@@ -214,7 +214,7 @@ Koordinatlar `(row, col)`, row 0 = alt satır. Bant ilerlemesi `t = (L − bantB
 - **Generate All:** bellekte üretir (`ScriptableObject.CreateInstance`); kayıtlı asset'lerdeki `RerollOffset` değerlerini okur.
 - **◀ ▶:** önceki/sonraki level.
 - **Reroll:** gösterilen level'ın `RerollOffset`'ini 1 artırıp yeniden üretir.
-- **Validate:** her level için `Solution` == `GradientColor` ve minΔE eşik kontrolü; sonuç ekrana ve Console'a.
+- **Validate:** her level için `Solution` == `GradientColor` ve self-test'le aynı ölçüt (minΔE ≥ taban `GetMinDeltaEFloor(N)`, gamut, çamur, arka plan; bkz. Aşama 0 çerçeve renkleri); sonuç ekrana ve Console'a.
 - **Save** (`#if UNITY_EDITOR` içinde, AssetDatabase):
   - `Assets/Levels/Level_001..100.asset` (3 haneli → isim çakışması yok).
   - Dosya varsa önce `EditorUtility.DisplayDialog` ile onay; sonra var olan asset yüklenip `EditorUtility.CopySerialized` ile üzerine yazılır (GUID ve LevelList referansları korunur).
@@ -424,7 +424,13 @@ Oklab bilinear karışımı tam doğrusal olur → `hücre = merkez + (x−½)·
 - `LevelGeneratorScene`'e "Genel Bakış" düğmesi: 100 level 10×10 küçük resim (level başına point-filter Texture2D + RawImage),
   kilitli hücreler nokta olarak işaretli.
 - Küçük resme tıklayınca o level normal önizlemede açılır.
-- Eşik dışındaki level'lar **kırmızı çerçeveyle** işaretlenir (Validate ile aynı kontrol; Aşama 2'de yeni ölçütler de eklenir).
+- Çerçeve (Validate ile aynı kontrol, ölçüt self-test'le aynı; 2026-12-10'dan beri):
+  - **kırmızı** = self-test hatası: minΔE < taban (`GetMinDeltaEFloor(N)`), gamut dışı hücre, çamur hücre ya da arka plan ΔE < `MinBackgroundDeltaE`;
+  - **sarı** = bilgi, hata değil: taban ≤ minΔE < hedef (`MinPairwiseDeltaE`);
+  - **çerçevesiz** = hedef ve üstü.
+  - Önceden kırmızı sabit hedefe (3.0) bakıyordu; bu yüzden ~30 level kırmızı görünürken self-test 1 hata veriyordu.
+  - Gamut bilgisi `Fill`'den gelir (asset'e yazılmaz): Generate All/Reroll ile üretilenlerde bilinir, kayıttan yüklenen level'larda gamut kontrol edilmez (çamur, arka plan ve minΔE renklerden hesaplanır).
+  - Üst yazı: kırmızı ve sarı sayıları; level listeleri Console'a yazılır.
 - Kaynak: Generate All yapıldıysa bellekteki level'lar, yapılmadıysa `LevelList` (kopyaları belleğe alınır).
 - "Önce" ekran görüntüsü: `Docs/images/overview_before.png` (Aşama 3'te `overview_after.png` ile yan yana).
 

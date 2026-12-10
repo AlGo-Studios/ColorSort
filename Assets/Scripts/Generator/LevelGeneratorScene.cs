@@ -47,6 +47,8 @@ public class LevelGeneratorScene : MonoBehaviour
     [Tooltip("Küçük resimde hücre başına piksel.")]
     [SerializeField] private int _thumbCellPixels = 12;
     [SerializeField] private Color _failFrameColor = new Color(0.9f, 0.1f, 0.1f, 1f);
+    [Tooltip("Hata değil, bilgi: taban ≤ minΔE < hedef (self-test'teki bilgi satırı).")]
+    [SerializeField] private Color _warnFrameColor = new Color(0.95f, 0.75f, 0.1f, 1f);
     [Tooltip("Çerçeve kalınlığı (canvas birimi).")]
     [SerializeField] private float _frameThickness = 6f;
     [Tooltip("Genel bakışta kamera arka planı (önce/sonra görüntüleri karşılaştırılabilir olsun diye sabit).")]
@@ -54,6 +56,8 @@ public class LevelGeneratorScene : MonoBehaviour
 
     private readonly List<Level> _levels = new List<Level>();
     private readonly List<Cell> _cells = new List<Cell>();
+    // Generator'ın gamut dışı aday döndürdüğü level'lar (Fill bilgisi; asset'e yazılmaz, kayıttan yüklenenler için bilinmez).
+    private readonly HashSet<Level> _outOfGamut = new HashSet<Level>();
     private int _index;
 
     private RectTransform _overviewRoot;
@@ -104,7 +108,8 @@ public class LevelGeneratorScene : MonoBehaviour
                 if (level.RerollOffset != 0) fromSaved++;
                 _levels.Add(level);
             }
-            ColorSortGenerator.Fill(level, i, _baseSeed, _settings);
+            ColorSortGenerator.Fill(level, i, _baseSeed, _settings, out var info);
+            SetGamut(level, info);
         }
 
         string msg = $"{count} level üretildi (seed {_baseSeed}). Kayıtlı reroll okunan: {fromSaved}.";
@@ -120,7 +125,8 @@ public class LevelGeneratorScene : MonoBehaviour
         if (!HasLevels()) return;
         Level level = _levels[_index];
         level.RerollOffset++;
-        ColorSortGenerator.Fill(level, _index, _baseSeed, _settings);
+        ColorSortGenerator.Fill(level, _index, _baseSeed, _settings, out var info);
+        SetGamut(level, info);
         SetStatus($"Level {_index + 1} reroll → offset {level.RerollOffset}.");
         Show(_index);
     }
@@ -216,10 +222,11 @@ public class LevelGeneratorScene : MonoBehaviour
     }
 
     /// <summary>
-    /// Level başına eşik kontrolü (Validate ve genel bakıştaki kırmızı çerçeve aynı kontrolü kullanır).
-    /// Hataları <paramref name="errors"/>'a ekler; minΔE döner.
+    /// Level başına eşik kontrolü (Validate ve genel bakıştaki çerçeve aynı kontrolü kullanır; ölçüt self-test'le aynı).
+    /// Hata (kırmızı): minΔE &lt; taban (GetMinDeltaEFloor), gamut dışı, çamur hücre, arka plan ΔE &lt; eşik.
+    /// Bilgi (sarı, hata değil): taban ≤ minΔE &lt; hedef (MinPairwiseDeltaE); <paramref name="infos"/>'a eklenir. minΔE döner.
     /// </summary>
-    private float CheckLevel(Level l, int num, List<string> errors)
+    private float CheckLevel(Level l, int num, List<string> errors, List<string> infos = null)
     {
         if (l.Solution == null || l.Solution.Count != l.Row * l.Col)
         {
@@ -235,9 +242,32 @@ public class LevelGeneratorScene : MonoBehaviour
         }
 
         float de = ColorSortGenerator.MinPairwiseDeltaE(l);
-        if (de < _settings.MinPairwiseDeltaE)
-            errors.Add($"L{num}: minΔE {de:F2} < {_settings.MinPairwiseDeltaE:F2}");
+        float floor = _settings.GetMinDeltaEFloor(l.Row);
+        if (de < floor)
+            errors.Add($"L{num}: minΔE {de:F2} < taban {floor:F2}");
+        else if (de < _settings.MinPairwiseDeltaE)
+            infos?.Add($"L{num}: minΔE {de:F2} hedefin ({_settings.MinPairwiseDeltaE:F2}) altında, tabanın ({floor:F2}) üstünde");
+
+        if (_outOfGamut.Contains(l)) errors.Add($"L{num}: gamut dışı hücre var");
+        int mud = 0;
+        float bgDE = float.PositiveInfinity;
+        Vector3 bgLab = Oklab.FromSrgb(l.BackGroundColor);
+        for (int r = 0; r < l.Row; r++)
+            for (int c = 0; c < l.Col; c++)
+            {
+                Color cell = Level.GradientColor(l, r, c);
+                if (ColorSortGenerator.IsMud(cell, _settings)) mud++;
+                bgDE = Mathf.Min(bgDE, (Oklab.FromSrgb(cell) - bgLab).magnitude * 100f);
+            }
+        if (mud > 0) errors.Add($"L{num}: çamur hücre {mud}");
+        if (bgDE < _settings.MinBackgroundDeltaE) errors.Add($"L{num}: arka plan ΔE {bgDE:F2} < {_settings.MinBackgroundDeltaE:F2}");
         return de;
+    }
+
+    private void SetGamut(Level l, ColorSortGenerator.ColorInfo info)
+    {
+        if (info.OutOfGamut) _outOfGamut.Add(l);
+        else _outOfGamut.Remove(l);
     }
 
     // ---------------------------------------------------------------- genel bakış
@@ -296,14 +326,19 @@ public class LevelGeneratorScene : MonoBehaviour
         _overviewRoot.sizeDelta = new Vector2(tile * cols, tile * rows);
 
         var errors = new List<string>();
-        int failed = 0;
+        var infos = new List<string>();
+        var failed = new List<string>();
+        var warned = new List<string>();
         for (int i = 0; i < _levels.Count; i++)
         {
             Level l = _levels[i];
             errors.Clear();
-            CheckLevel(l, i + 1, errors);
+            infos.Clear();
+            CheckLevel(l, i + 1, errors, infos);
             bool fail = errors.Count > 0;
-            if (fail) failed++;
+            bool warn = !fail && infos.Count > 0;
+            if (fail) failed.Add($"L{i + 1}");
+            if (warn) warned.Add($"L{i + 1}");
 
             int r = i / cols, c = i % cols;
             RectTransform t = NewUi($"L{i + 1:000}", _overviewRoot);
@@ -311,9 +346,9 @@ public class LevelGeneratorScene : MonoBehaviour
             t.anchorMax = new Vector2((float)(c + 1) / cols, 1f - (float)r / rows);
             t.offsetMin = t.offsetMax = Vector2.zero;
 
-            // Çerçeve: eşik dışıysa kırmızı, değilse görünmez (tıklama yine de alınır).
+            // Çerçeve: hata kırmızı, hedef altı taban üstü sarı, değilse görünmez (tıklama yine de alınır).
             var frame = t.gameObject.AddComponent<Image>();
-            frame.color = fail ? _failFrameColor : new Color(0f, 0f, 0f, 0f);
+            frame.color = fail ? _failFrameColor : warn ? _warnFrameColor : new Color(0f, 0f, 0f, 0f);
             int index = i;
             t.gameObject.AddComponent<Button>().onClick.AddListener(() => Show(index));
 
@@ -332,7 +367,10 @@ public class LevelGeneratorScene : MonoBehaviour
 
         if (_infoText != null)
             _infoText.text = $"Genel bakış   •   {_levels.Count} level\n" +
-                             $"Eşik dışı (kırmızı): {failed}\n<size=70%>Küçük resme tıkla → önizleme</size>";
+                             $"Hata (kırmızı): {failed.Count}   •   Hedef altı, taban üstü (sarı): {warned.Count}\n" +
+                             "<size=70%>Küçük resme tıkla → önizleme</size>";
+        Debug.Log($"[LevelGenerator] Genel bakış: kırmızı {failed.Count} [{string.Join(", ", failed)}], " +
+                  $"sarı {warned.Count} [{string.Join(", ", warned)}]");
         SetOverviewButtonLabel("Önizleme");
     }
 
@@ -553,5 +591,6 @@ public class LevelGeneratorScene : MonoBehaviour
         foreach (Level l in _levels)
             if (l != null) Destroy(l);
         _levels.Clear();
+        _outOfGamut.Clear();
     }
 }
