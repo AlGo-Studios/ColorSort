@@ -40,10 +40,25 @@ public class LevelGeneratorScene : MonoBehaviour
     [SerializeField] private Button _rerollButton;
     [SerializeField] private Button _validateButton;
     [SerializeField] private Button _saveButton;
+    [SerializeField] private Button _overviewButton;
+
+    [Header("Genel bakış")]
+    [SerializeField] private int _overviewColumns = 10;
+    [Tooltip("Küçük resimde hücre başına piksel.")]
+    [SerializeField] private int _thumbCellPixels = 12;
+    [SerializeField] private Color _failFrameColor = new Color(0.9f, 0.1f, 0.1f, 1f);
+    [Tooltip("Çerçeve kalınlığı (canvas birimi).")]
+    [SerializeField] private float _frameThickness = 6f;
+    [Tooltip("Genel bakışta kamera arka planı (önce/sonra görüntüleri karşılaştırılabilir olsun diye sabit).")]
+    [SerializeField] private Color _overviewBackground = new Color(0.94f, 0.94f, 0.94f, 1f);
 
     private readonly List<Level> _levels = new List<Level>();
     private readonly List<Cell> _cells = new List<Cell>();
     private int _index;
+
+    private RectTransform _overviewRoot;
+    private readonly List<Texture2D> _thumbTextures = new List<Texture2D>();
+    private bool OverviewOpen => _overviewRoot != null;
 
     private void Awake()
     {
@@ -61,6 +76,7 @@ public class LevelGeneratorScene : MonoBehaviour
         _rerollButton.onClick.AddListener(Reroll);
         _validateButton.onClick.AddListener(Validate);
         _saveButton.onClick.AddListener(Save);
+        if (_overviewButton != null) _overviewButton.onClick.AddListener(ToggleOverview);
         UpdateInfo();
         SetStatus("Generate All ile başla.");
     }
@@ -94,7 +110,9 @@ public class LevelGeneratorScene : MonoBehaviour
         string msg = $"{count} level üretildi (seed {_baseSeed}). Kayıtlı reroll okunan: {fromSaved}.";
         Debug.Log("[LevelGenerator] " + msg);
         SetStatus(msg);
-        Show(Mathf.Clamp(_index, 0, count - 1));
+        _index = Mathf.Clamp(_index, 0, count - 1);
+        if (OverviewOpen) BuildOverview();
+        else Show(_index);
     }
 
     public void Reroll()
@@ -116,25 +134,8 @@ public class LevelGeneratorScene : MonoBehaviour
 
         for (int i = 0; i < _levels.Count; i++)
         {
-            Level l = _levels[i];
-            int num = i + 1;
-            if (l.Solution == null || l.Solution.Count != l.Row * l.Col)
-            {
-                errors.Add($"L{num}: Solution.Count {l.Solution?.Count} != {l.Row * l.Col}");
-            }
-            else
-            {
-                int mismatch = 0;
-                for (int r = 0; r < l.Row; r++)
-                    for (int c = 0; c < l.Col; c++)
-                        if (l.Solution[r * l.Col + c] != Level.GradientColor(l, r, c)) mismatch++;
-                if (mismatch > 0) errors.Add($"L{num}: {mismatch} hücre GradientColor ile uyuşmuyor");
-            }
-
-            float de = ColorSortGenerator.MinPairwiseDeltaE(l);
-            if (de < worst) { worst = de; worstLevel = num; }
-            if (de < _settings.MinPairwiseDeltaE)
-                errors.Add($"L{num}: minΔE {de:F2} < {_settings.MinPairwiseDeltaE:F2}");
+            float de = CheckLevel(_levels[i], i + 1, errors);
+            if (de < worst) { worst = de; worstLevel = i + 1; }
         }
 
         string summary = errors.Count == 0
@@ -214,11 +215,211 @@ public class LevelGeneratorScene : MonoBehaviour
 #endif
     }
 
+    /// <summary>
+    /// Level başına eşik kontrolü (Validate ve genel bakıştaki kırmızı çerçeve aynı kontrolü kullanır).
+    /// Hataları <paramref name="errors"/>'a ekler; minΔE döner.
+    /// </summary>
+    private float CheckLevel(Level l, int num, List<string> errors)
+    {
+        if (l.Solution == null || l.Solution.Count != l.Row * l.Col)
+        {
+            errors.Add($"L{num}: Solution.Count {l.Solution?.Count} != {l.Row * l.Col}");
+        }
+        else
+        {
+            int mismatch = 0;
+            for (int r = 0; r < l.Row; r++)
+                for (int c = 0; c < l.Col; c++)
+                    if (l.Solution[r * l.Col + c] != Level.GradientColor(l, r, c)) mismatch++;
+            if (mismatch > 0) errors.Add($"L{num}: {mismatch} hücre GradientColor ile uyuşmuyor");
+        }
+
+        float de = ColorSortGenerator.MinPairwiseDeltaE(l);
+        if (de < _settings.MinPairwiseDeltaE)
+            errors.Add($"L{num}: minΔE {de:F2} < {_settings.MinPairwiseDeltaE:F2}");
+        return de;
+    }
+
+    // ---------------------------------------------------------------- genel bakış
+
+    public void ToggleOverview()
+    {
+        if (OverviewOpen)
+        {
+            Show(_index);
+            return;
+        }
+        if (_levels.Count == 0) LoadSavedLevels();
+        if (!HasLevels()) return;
+        BuildOverview();
+    }
+
+    /// <summary>Generate All yapılmadıysa kayıtlı level'ların kopyaları belleğe alınır (asset'lere dokunulmaz).</summary>
+    private void LoadSavedLevels()
+    {
+        int count = Mathf.Max(1, _levelCount);
+        for (int i = 0; i < count; i++)
+        {
+            Level saved = null;
+            if (_levelList != null && _levelList.Levels != null && i < _levelList.Levels.Count)
+                saved = _levelList.Levels[i];
+#if UNITY_EDITOR
+            if (saved == null) saved = AssetDatabase.LoadAssetAtPath<Level>(LevelPath(i));
+#endif
+            if (saved == null) break;
+            Level copy = Instantiate(saved);
+            copy.name = LevelName(i);
+            _levels.Add(copy);
+        }
+        if (_levels.Count > 0) SetStatus($"{_levels.Count} kayıtlı level yüklendi (bellekte kopya).");
+    }
+
+    /// <summary>Tüm level'ları _gridArea içinde küçük resim ızgarası olarak çizer. Tıklama → önizleme.</summary>
+    private void BuildOverview()
+    {
+        DestroyOverview();
+        ClearCells();
+        _gridParent.gameObject.SetActive(false);
+        Camera.main.backgroundColor = _overviewBackground;
+
+        RectTransform area = _gridArea != null ? _gridArea : (RectTransform)_infoText.canvas.transform;
+        Canvas.ForceUpdateCanvases();
+
+        int cols = Mathf.Max(1, _overviewColumns);
+        int rows = Mathf.CeilToInt(_levels.Count / (float)cols);
+        float tile = Mathf.Min(area.rect.width / cols, area.rect.height / rows);
+
+        var rootGo = new GameObject("Overview", typeof(RectTransform));
+        _overviewRoot = (RectTransform)rootGo.transform;
+        _overviewRoot.SetParent(area, false);
+        _overviewRoot.anchorMin = _overviewRoot.anchorMax = new Vector2(0.5f, 0.5f);
+        _overviewRoot.sizeDelta = new Vector2(tile * cols, tile * rows);
+
+        var errors = new List<string>();
+        int failed = 0;
+        for (int i = 0; i < _levels.Count; i++)
+        {
+            Level l = _levels[i];
+            errors.Clear();
+            CheckLevel(l, i + 1, errors);
+            bool fail = errors.Count > 0;
+            if (fail) failed++;
+
+            int r = i / cols, c = i % cols;
+            RectTransform t = NewUi($"L{i + 1:000}", _overviewRoot);
+            t.anchorMin = new Vector2((float)c / cols, 1f - (float)(r + 1) / rows);
+            t.anchorMax = new Vector2((float)(c + 1) / cols, 1f - (float)r / rows);
+            t.offsetMin = t.offsetMax = Vector2.zero;
+
+            // Çerçeve: eşik dışıysa kırmızı, değilse görünmez (tıklama yine de alınır).
+            var frame = t.gameObject.AddComponent<Image>();
+            frame.color = fail ? _failFrameColor : new Color(0f, 0f, 0f, 0f);
+            int index = i;
+            t.gameObject.AddComponent<Button>().onClick.AddListener(() => Show(index));
+
+            RectTransform bg = NewUi("Bg", t);
+            Stretch(bg, _frameThickness);
+            var bgImage = bg.gameObject.AddComponent<Image>();
+            bgImage.color = l.BackGroundColor;
+            bgImage.raycastTarget = false;
+
+            RectTransform thumb = NewUi("Thumb", bg);
+            Stretch(thumb, tile * 0.05f);
+            var raw = thumb.gameObject.AddComponent<RawImage>();
+            raw.texture = BuildThumbnail(l);
+            raw.raycastTarget = false;
+        }
+
+        if (_infoText != null)
+            _infoText.text = $"Genel bakış   •   {_levels.Count} level\n" +
+                             $"Eşik dışı (kırmızı): {failed}\n<size=70%>Küçük resme tıkla → önizleme</size>";
+        SetOverviewButtonLabel("Önizleme");
+    }
+
+    /// <summary>Hücre başına _thumbCellPixels px; kilitli hücrenin ortasında önizlemedeki gibi nokta.</summary>
+    private Texture2D BuildThumbnail(Level l)
+    {
+        int px = Mathf.Max(3, _thumbCellPixels);
+        var tex = new Texture2D(l.Col * px, l.Row * px, TextureFormat.RGBA32, false)
+        {
+            filterMode = FilterMode.Point,
+            wrapMode = TextureWrapMode.Clamp,
+        };
+        var locked = new HashSet<Vector2Int>(l.LockedCells ?? new List<Vector2Int>());
+        var pixels = new Color32[tex.width * tex.height];
+        int dot = Mathf.Max(1, Mathf.RoundToInt(px * 0.34f));
+        int dotFrom = (px - dot) / 2;
+
+        for (int row = 0; row < l.Row; row++)
+            for (int col = 0; col < l.Col; col++)
+            {
+                Color cell = Level.GradientColor(l, row, col);
+                Color dotColor = cell;
+                if (locked.Contains(new Vector2Int(row, col)))
+                {
+                    float luminance = 0.299f * cell.r + 0.587f * cell.g + 0.114f * cell.b;
+                    dotColor = luminance > 0.55f
+                        ? Color.Lerp(cell, Color.black, 0.6f)
+                        : Color.Lerp(cell, Color.white, 0.8f);
+                }
+                for (int y = 0; y < px; y++)
+                    for (int x = 0; x < px; x++)
+                    {
+                        bool inDot = x >= dotFrom && x < dotFrom + dot && y >= dotFrom && y < dotFrom + dot;
+                        pixels[(row * px + y) * tex.width + col * px + x] = inDot ? dotColor : cell;
+                    }
+            }
+
+        tex.SetPixels32(pixels);
+        tex.Apply(false, true);
+        _thumbTextures.Add(tex);
+        return tex;
+    }
+
+    private void DestroyOverview()
+    {
+        if (_overviewRoot != null)
+        {
+            _overviewRoot.gameObject.SetActive(false);
+            Destroy(_overviewRoot.gameObject);
+            _overviewRoot = null;
+        }
+        foreach (Texture2D t in _thumbTextures)
+            if (t != null) Destroy(t);
+        _thumbTextures.Clear();
+        if (_gridParent != null) _gridParent.gameObject.SetActive(true);
+        SetOverviewButtonLabel("Genel Bakış");
+    }
+
+    private void SetOverviewButtonLabel(string label)
+    {
+        if (_overviewButton == null) return;
+        var text = _overviewButton.GetComponentInChildren<TextMeshProUGUI>();
+        if (text != null) text.text = label;
+    }
+
+    private static RectTransform NewUi(string name, Transform parent)
+    {
+        var go = new GameObject(name, typeof(RectTransform));
+        var rt = (RectTransform)go.transform;
+        rt.SetParent(parent, false);
+        return rt;
+    }
+
+    private static void Stretch(RectTransform rt, float inset)
+    {
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = Vector2.one;
+        rt.offsetMin = new Vector2(inset, inset);
+        rt.offsetMax = new Vector2(-inset, -inset);
+    }
+
     // ---------------------------------------------------------------- önizleme
 
     private void Show(int index)
     {
         if (!HasLevels()) return;
+        if (OverviewOpen) DestroyOverview();
         _index = (index % _levels.Count + _levels.Count) % _levels.Count;
         Level level = _levels[_index];
 
@@ -347,6 +548,7 @@ public class LevelGeneratorScene : MonoBehaviour
 
     private void OnDestroy()
     {
+        DestroyOverview();
         ClearCells();
         foreach (Level l in _levels)
             if (l != null) Destroy(l);
