@@ -104,6 +104,10 @@ public class GeneratorSettings : ScriptableObject
     [Tooltip("Seeded ton sapması (derece, ±). Gamut sığmazsa HueJitterWide'a genişler.")]
     public float HueJitter = 15f;
     public float HueJitterWide = 30f;
+    [Tooltip("Esnek minΔE aşaması (normal aşamalarda geçen aday yoksa): ham ton ± bu pencere (derece).")]
+    public float FlexHueWindow = 45f;
+    [Tooltip("Esnek minΔE aşamasında merkez chroma alt sınırı (üst sınır CenterChroma.y). MinCellChroma'nın üstünde kalmalı.")]
+    public float FlexChromaMin = 0.065f;
     [Tooltip("|u_L| = w·|u_h|.")]
     public float LightnessWeight = 0.8f;
     [Tooltip("|u_h| (Oklab uzunluğu), kontrast 1 (kolay).")]

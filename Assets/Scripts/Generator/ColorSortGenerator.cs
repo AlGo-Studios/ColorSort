@@ -155,7 +155,9 @@ public static class ColorSortGenerator
     private const double CenterLightnessStep = 0.025;
     private const int CenterChromaSteps = 5;
     private const double WideHueStep = 5.0;
-    // Esnek minΔE: |u_h| ölçeğinin ikili aramasında en küçük ölçek ve adım sayısı.
+    // Esnek minΔE: merkez chroma adımı (FlexChromaMin–CenterChroma.y; 0.065–0.14 → 6 değer), |u_h| ölçeğinin ikili
+    // aramasında en küçük ölçek ve adım sayısı.
+    private const double FlexChromaStep = 0.015;
     private const double MinShrinkScale = 0.05;
     private const int ShrinkIterations = 12;
 
@@ -163,9 +165,11 @@ public static class ColorSortGenerator
     /// Köşeler (Oklab), sıra: TL, TR, BL, BR. Seed yalnızca yönelimi ve ton sapmasını belirler; merkez sabit ızgarada taranır.
     /// Aşama 0: hedef ton (ham ton + seeded sapma), merkez L × C ızgarası. Geçen aday yoksa aşama 1: ham ton ± HueJitterWide
     /// (WideHueStep adımlarla) × aynı ızgara. Bir aşamada bütün kuralları geçen adaylar arasından hedef tona en yakın olan seçilir
-    /// (eşitlikte gamut payı en büyük, sonra ilk). Hiç geçen yoksa aşama 2 (esnek minΔE): pencerenin her tonu ve merkezi için
-    /// |u_h| (ve |u_L|) gamut, çamur ve arka plan geçene kadar küçültülür; ulaşılan minΔE'si en yüksek aday seçilir (eşitlikte
-    /// hedef tona en yakın). minΔE grid boyutunun tabanının (GetMinDeltaEFloor) altındaysa aşama 3: aday + ihlal açıklaması.
+    /// (eşitlikte merkez chroma en yüksek, o da eşitse gamut payı en büyük, sonra ilk). Hiç geçen yoksa aşama 2 (esnek minΔE):
+    /// ham ton ± FlexHueWindow penceresinin her tonu ve merkezi (chroma FlexChromaMin–CenterChroma.y) için |u_h| (ve |u_L|)
+    /// gamut, çamur ve arka plan geçene kadar küçültülür; minΔE'si tabana (GetMinDeltaEFloor) ulaşanlardan merkez chroma'sı en
+    /// yüksek seçilir (eşitlikte hedef tona en yakın, sonra minΔE en yüksek). Hiçbiri ulaşamazsa minΔE'si en yüksek aday
+    /// (eşitlikte hedef tona en yakın) seçilir: aşama 3, aday + ihlal açıklaması.
     /// Gamut ve çamur ihlal eden aday yalnızca küçültmeyle de hiç geçen bulunamazsa (son çare) döner.
     /// </summary>
     private static Vector3[] PickCorners(System.Random rng, int levelNumber, int size, float contrast, Vector3 bgLab,
@@ -191,7 +195,8 @@ public static class ColorSortGenerator
         for (double d = -s.HueJitterWide; d <= s.HueJitterWide + 1e-6; d += WideHueStep) wide.Add(d);
         var phases = new[] { new List<double> { jitter }, wide };
         var window = new List<double> { jitter };
-        window.AddRange(wide);
+        for (double d = -s.FlexHueWindow; d <= s.FlexHueWindow + 1e-6; d += WideHueStep) window.Add(d);
+        int flexChromaSteps = Math.Max(2, GeneratorSettings.RoundHalfUp((s.CenterChroma.y - s.FlexChromaMin) / FlexChromaStep) + 1);
 
         int lightnessSteps = Math.Max(2, GeneratorSettings.RoundHalfUp((s.CenterLightness.y - s.CenterLightness.x) / CenterLightnessStep) + 1);
         float floor = s.GetMinDeltaEFloor(size);
@@ -199,7 +204,7 @@ public static class ColorSortGenerator
         Vector3[] best = null, bestPass = null;
         int bestFails = int.MaxValue, bestOut = int.MaxValue;
         float bestDE = float.NegativeInfinity, bestMargin = float.NegativeInfinity;
-        double bestHueDist = double.PositiveInfinity;
+        double bestHueDist = double.PositiveInfinity, bestC = double.NegativeInfinity;
         info = new ColorInfo
         {
             Diagonal = diagonal, Swap = swap, SignL = signL, SignH = signH, HueVector = (float)uh, TargetHueVector = (float)uh,
@@ -233,10 +238,12 @@ public static class ColorSortGenerator
                         if (why.Count == 0)
                         {
                             bool closer = hueDist < bestHueDist - 1e-9
-                                || (Math.Abs(hueDist - bestHueDist) <= 1e-9 && margin > bestMargin);
+                                || (Math.Abs(hueDist - bestHueDist) <= 1e-9 && (centerC > bestC + 1e-9
+                                    || (Math.Abs(centerC - bestC) <= 1e-9 && margin > bestMargin)));
                             if (closer)
                             {
                                 bestHueDist = hueDist;
+                                bestC = centerC;
                                 bestMargin = margin;
                                 bestPass = Corners(cells);
                                 passInfo.Fails = null;
@@ -275,9 +282,12 @@ public static class ColorSortGenerator
 
         // Esnek minΔE: gamut, çamur ve arka plan kesin; |u_h| bunlar geçene kadar küçültülür (ikili arama).
         // Hücre farkları merkezden bağımsız ve ölçekle doğrusal: minΔE = minΔE(ölçek 1) × ölçek.
+        // Tabana ulaşanlardan merkez chroma en yüksek (eşitlikte hedef tona en yakın, sonra minΔE en yüksek); hiçbiri
+        // ulaşamazsa minΔE en yüksek (eşitlikte hedef tona en yakın).
         Vector3[] flex = null;
         float flexDE = float.NegativeInfinity;
-        double flexHueDist = double.PositiveInfinity;
+        double flexHueDist = double.PositiveInfinity, flexC = double.NegativeInfinity;
+        bool flexReached = false;
         ColorInfo flexInfo = info;
         foreach (double offset in window)
         {
@@ -285,13 +295,13 @@ public static class ColorSortGenerator
             double hueDist = Math.Abs(offset - jitter);
             Axes(h, 1.0, out Vector3 a1, out Vector3 b1);
             float de1 = MinPairwise(Cells(Vector3.zero, a1, b1, size));
-            if (de1 < flexDE - 1e-4f) continue;
+            if (de1 < floor && (flexReached || de1 < flexDE - 1e-4f)) continue;
 
             for (int li = 0; li < lightnessSteps; li++)
-                for (int ci = 0; ci < CenterChromaSteps; ci++)
+                for (int ci = 0; ci < flexChromaSteps; ci++)
                 {
                     double centerL = Lerp(s.CenterLightness.x, s.CenterLightness.y, li / (double)(lightnessSteps - 1));
-                    double centerC = Lerp(s.CenterChroma.x, s.CenterChroma.y, ci / (double)(CenterChromaSteps - 1));
+                    double centerC = Lerp(s.FlexChromaMin, s.CenterChroma.y, ci / (double)(flexChromaSteps - 1));
                     if (!Strict(h, centerL, centerC, MinShrinkScale)) continue;
                     double lo = MinShrinkScale, hi = 1.0;
                     for (int it = 0; it < ShrinkIterations; it++)
@@ -301,11 +311,21 @@ public static class ColorSortGenerator
                     }
 
                     float de = de1 * (float)lo;
-                    bool better = de > flexDE + 1e-4f || (Math.Abs(de - flexDE) <= 1e-4f && hueDist < flexHueDist - 1e-9);
+                    bool reached = de >= floor;
+                    bool better;
+                    if (reached != flexReached) better = reached;
+                    else if (reached)
+                        better = centerC > flexC + 1e-9
+                            || (Math.Abs(centerC - flexC) <= 1e-9 && (hueDist < flexHueDist - 1e-9
+                                || (Math.Abs(hueDist - flexHueDist) <= 1e-9 && de > flexDE + 1e-4f)));
+                    else
+                        better = de > flexDE + 1e-4f || (Math.Abs(de - flexDE) <= 1e-4f && hueDist < flexHueDist - 1e-9);
                     if (!better) continue;
                     Axes(h, lo, out Vector3 a, out Vector3 b);
                     Evaluate(h, centerL, centerC, a, b, out var cells, out double L, out _, out _, out _, out _);
+                    flexReached = reached;
                     flexDE = de;
+                    flexC = centerC;
                     flexHueDist = hueDist;
                     flex = Corners(cells);
                     flexInfo.Hue = (float)Wrap360(h * 180.0 / Math.PI);

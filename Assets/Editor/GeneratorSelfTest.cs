@@ -9,7 +9,7 @@ public static class GeneratorSelfTest
 {
     private const int TestSeed = 12345;
     private const string SettingsPath = "Assets/Levels/GeneratorSettings.asset";
-    private const string DumpPath = "Docs/selftest_v2_asama3b.md";
+    private const string DumpPath = "Docs/selftest_v2_son.md";
 
     // v2 ölçüt eşikleri (Docs §11 Ölçütler).
     private const float MinStepRatio = 0.7f, MaxStepRatio = 1.4f;
@@ -41,8 +41,8 @@ public static class GeneratorSelfTest
         table.AppendLine("  L | N |  P  K  C |  F | minΔE | yan");
 
         var dump = new StringBuilder();
-        dump.AppendLine("| L | N | yönelim | ham ton° | sapma° | son ton° | aşama | merkez L | merkez C | geçmeyen | minΔE | taban | adım oranı | hedef \\|u_h\\| | kullanılan \\|u_h\\| | sığan en büyük \\|u_h\\| |");
-        dump.AppendLine("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+        dump.AppendLine("| L | N | P | K | C | F | yönelim | ham ton° | sapma° | son ton° | aşama | merkez L | merkez C | geçmeyen | minΔE | taban | adım oranı | hedef \\|u_h\\| | kullanılan \\|u_h\\| | sığan en büyük \\|u_h\\| |");
+        dump.AppendLine("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
         var infoLines = new List<string>();   // taban üstü ama hedef altı minΔE
         var outsideOld = new List<string>();  // merkez L eski aralığın dışında
         var deBySize = new SortedDictionary<int, List<float>>();
@@ -153,7 +153,7 @@ public static class GeneratorSelfTest
             rawHist[Mathf.Clamp((int)(info.RawHue / 30f), 0, 11)]++;
             finalHist[bin]++;
             string phase = info.Phase == 0 ? "seeded" : info.Phase == 1 ? "±30°" : info.Phase == 2 ? "esnek" : "aday yok";
-            dump.AppendLine($"| {num} | {a.Row} | {Orientation(info)} | {info.RawHue:F1} | {info.Jitter:+0.0;−0.0} | {info.Hue:F1} | {phase} | " +
+            dump.AppendLine($"| {num} | {a.Row} | {plan.Fixed} | {plan.CornerNeighbors} | {plan.Critical} | {free} | {Orientation(info)} | {info.RawHue:F1} | {info.Jitter:+0.0;−0.0} | {info.Hue:F1} | {phase} | " +
                             $"{info.CenterL:F3} | {info.CenterC:F3} | " +
                             $"{(names.Count == 0 ? "—" : string.Join(", ", names))} | {de:F2} | {floor:F2} | {ratio:F2} | " +
                             $"{info.TargetHueVector:F3} | {info.HueVector:F3} | {maxFit:F3} |");
@@ -229,7 +229,7 @@ public static class GeneratorSelfTest
             Debug.Log($"[GeneratorSelfTest] Bilgi: hedef altı, taban üstü minΔE ({infoLines.Count} level)\n" + string.Join("\n", infoLines));
         Debug.Log("[GeneratorSelfTest] Level başına döküm\n" + dump + "\n" + tables);
         var md = new StringBuilder();
-        md.AppendLine("# Self-test — Renk v2, Aşama 3b (merkez L 0.45–0.85, hedef tona en yakın, esnek minΔE)");
+        md.AppendLine("# Self-test — Renk v2, son durum (eşitlikte chroma en yüksek; esnek ±45°, chroma 0.065–0.14)");
         md.AppendLine();
         md.AppendLine($"`Tools/ColorSort/Run Generator Self-Test` çıktısı. {summary}. " +
                       $"Hata: {errors.Count}. Bu dosya her çalıştırmada yeniden yazılır.");
@@ -238,10 +238,11 @@ public static class GeneratorSelfTest
                       "L/C aralığı ince ızgarada taranarak bütün hücrelerin sRGB içinde kaldığı en büyük |u_h| (yalnızca gamut). " +
                       "Gamut hatası **fiziksel**: sığan < hedef; **arama**: sığan ≥ hedef ama seçilen aday gamut dışı.");
         md.AppendLine("- **aşama**: seeded = ham ton + seeded sapmada geçen aday; ±30° = genişlemede geçen aday; esnek = hiç aday geçmedi, " +
-                      "|u_h| gamut/çamur/arka plan geçene kadar küçültüldü ve minΔE tabanın üstünde; aday yok = taban da sağlanamadı (en iyi aday).");
+                      "ham ton ±FlexHueWindow, merkez chroma FlexChromaMin–üst sınır; |u_h| gamut/çamur/arka plan geçene kadar küçültüldü ve minΔE tabanın üstünde; aday yok = taban da sağlanamadı (en iyi aday).");
         md.AppendLine($"- **minΔE**: hata tabana göre (N ≤ 5: {settings.MinPairwiseDeltaE:F2}, 8x8: {settings.MinDeltaEFloorLarge:F2}, arada doğrusal); " +
                       $"hedef ({settings.MinPairwiseDeltaE:F2}) altında ama taban üstünde kalanlar hata değil, aşağıda bilgi satırı. " +
                       "**hedef |u_h|** formülden, **kullanılan |u_h|** esnek aşamada küçültülmüş değer.");
+        md.AppendLine("- **P / K / C / F**: sabit, köşe yakını, kritik kilit (kilit planı), serbest hücre (üretilen level).");
         md.AppendLine($"- Ölçüt eşikleri: adım oranı {MinStepRatio}–{MaxStepRatio}; ardışık ton farkı ≥ {MinConsecutiveHueDiff}°; " +
                       $"aynı yönelim en fazla {MaxSameOrientationRun} level üst üste (3x3 hariç).");
         md.AppendLine();
