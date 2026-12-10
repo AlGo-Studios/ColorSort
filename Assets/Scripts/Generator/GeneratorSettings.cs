@@ -95,8 +95,8 @@ public class GeneratorSettings : ScriptableObject
     [Range(0f, 1f)] public float ContrastEnd = 0.3f;
 
     [Header("Renk v2: merkez + Oklab'da dik iki vektör (açıklık u_L, ton u_h)")]
-    [Tooltip("Merkez rengin OkLCh açıklık aralığı.")]
-    public Vector2 CenterLightness = new Vector2(0.55f, 0.72f);
+    [Tooltip("Merkez rengin OkLCh açıklık aralığı (tarama her tonda en iyi merkezi seçer).")]
+    public Vector2 CenterLightness = new Vector2(0.45f, 0.85f);
     [Tooltip("Merkez rengin OkLCh chroma aralığı.")]
     public Vector2 CenterChroma = new Vector2(0.10f, 0.14f);
     [Tooltip("Ton ailesi: h = HueOrigin + L·137.5° + sapma.")]
@@ -126,6 +126,8 @@ public class GeneratorSettings : ScriptableObject
     [Header("Doğrulama")]
     [Tooltip("Herhangi iki hücre arasındaki minimum Oklab ΔE (x100). JND ≈ 2. 8x8'de ~3.5 üstü gamut nedeniyle zor.")]
     public float MinPairwiseDeltaE = 3f;
+    [Tooltip("minΔE tabanı 8x8'de (x100). N ≤ 5: MinPairwiseDeltaE; arada doğrusal. Hiç aday geçmezse |u_h| küçültülür, taban altına inilmez.")]
+    public float MinDeltaEFloorLarge = 2.5f;
     [Tooltip("Her hücrenin arka plana en düşük Oklab ΔE'si (x100).")]
     public float MinBackgroundDeltaE = 6f;
 
@@ -176,6 +178,10 @@ public class GeneratorSettings : ScriptableObject
         int span = Mathf.Max(1, LevelSpan - DiagonalFromLevel);
         return Mathf.Lerp(DiagonalChance.x, DiagonalChance.y, (float)(levelNumber - DiagonalFromLevel) / span);
     }
+
+    /// <summary>minΔE tabanı: N ≤ 5 → MinPairwiseDeltaE, 8x8 → MinDeltaEFloorLarge, arada doğrusal.</summary>
+    public float GetMinDeltaEFloor(int size)
+        => Mathf.Lerp(MinPairwiseDeltaE, MinDeltaEFloorLarge, Mathf.Clamp01((size - 5) / 3f));
 
     public float GetContrast(int levelNumber)
     {

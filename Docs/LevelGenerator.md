@@ -260,7 +260,11 @@ Koordinatlar `(row, col)`, row 0 = alt satır. Bant ilerlemesi `t = (L − bantB
   sayısı azalmasın diye seçildi (L20→21: 12→15, L45→46: 20→24, L65→66: 32→33, L85→86: 44→44). **k = 0.4:** ek kilitlerin
   %40'ı kritik; kalanı öngörülebilir köşe yakını kilitlere gider.
 - **Sabit desenler:** Oyuncu kilitleri öngörebilsin, level'lar rastgele görünmesin; simetri de düzenli görünüm sağlar.
-- **Kritik kilit = en düşük ΔE:** Oyuncuya en çok zorlandığı yerde, yani birbirine en çok benzeyen hücrelerde yardım edilir.
+- **Kritik kilit = kilitlere en uzak hücre + 180° simetrik eşi (v2, bkz. 11):** Renk v2'de her hücrenin en yakın komşu ΔE'si
+  eşit olduğu için "birbirine en çok benzeyen hücreler" artık ayırt edici değil (eski "en düşük ΔE" kuralı açgözlü seçimde
+  kritik kilitleri tek bölgede kümeliyordu, bkz. 9 madde 6). Kritik kilit artık renkten bağımsız: kilitleri grid'e dengeli
+  dağıtır, oyuncuya kilitsiz kalan geniş bölgelerde yön gösterir; simetri desenle aynı düzenli görünümü verir. Kritik kilit başka
+  kilide yatay/dikey komşu olmaz ki her kilit kendi bölgesinde bilgi versin.
 - **Oklab karışımı:** RGB karışımı zıt renkler arasında çamur/gri ara tonlar üretiyordu; Oklab algısal olarak düzgün ve doygun geçiş verir.
 - **Köşe yapısı (bir eksen açıklık, bir eksen ton ≤ 120°):** Kolay gradyan, sırası okunabilen gradyandır. Açıklık bir yönde,
   ton diğer yönde tek yönlü değişince her hücrenin yeri tahmin edilebilir; 120° üstü ton kayması sırayı belirsizleştirir.
@@ -393,8 +397,9 @@ Oklab bilinear karışımı tam doğrusal olur → `hücre = merkez + (x−½)·
 | Ton ailesi | Altın açı: `h = h0 + L·137.5°` + seeded sapma ±15°. Önceki level'a bakılmaz → reroll yalnızca o level'ı değiştirir. Sapma kalır: reroll'un tonu da değiştirebilmesi için (sapma olmasa ton yalnızca level numarasına bağlı olurdu) |
 | Algısal denge | `LightnessWeight` w (varsayılan 0.8): `|u_L| = w·|u_h|` (aynı ΔE'de açıklık farkı daha belirgin göründüğü için). Genel bakışta gözle ayarlanır |
 | Kontrast | `|u_h| = max(kontrast eğrisi, eşik × (N−1) / w)`; büyük gridlerde alt sınıra yapışır (bilinen sınır, madde 11) |
-| Merkez | L 0.55–0.72, chroma 0.10–0.14 |
-| Gamut | **Bütün hücreler** sRGB içinde olmalı (kırpma yok; gamut Oklab'da dışbükey değil, yalnızca köşe yetmez). Arama deterministik (Aşama 3a): önce ham ton + seeded sapmada, geçen yoksa ham ton ±30° (5° adım) genişlemede; her tonda merkez açıklığı × chroma sabit ızgarada (8 × 5) taranır. Bütün kuralları geçenlerden **gamut payı** (doğrusal RGB kanallarının [0,1] sınırına en küçük uzaklığı) en büyük olan seçilir; hiç geçen yoksa en iyi aday + uyarı. Seed yalnızca yönelimi, sapmayı ve arka planı belirler. Eşik altına inilmez |
+| Merkez | L 0.45–0.85 (Aşama 3b; önce 0.55–0.72), chroma 0.10–0.14. Izgara adımı eski aralıktaki gibi ≈ 0.025 (17 × 5); tarama her ton için en iyi merkezi kendisi seçer. Gerekçe: sRGB gamut'unun en geniş olduğu açıklık tona göre değişir (sarı/yeşil açıkta, mavi/mor koyuda); dar aralık bazı tonlarda gamut ve çamur (40°–115°'de L < 0.65) yüzünden geçen aday bırakmıyordu |
+| Gamut | **Bütün hücreler** sRGB içinde olmalı (kırpma yok; gamut Oklab'da dışbükey değil, yalnızca köşe yetmez). Arama deterministik (Aşama 3a): önce ham ton + seeded sapmada, geçen yoksa ham ton ±30° (5° adım) genişlemede; her tonda merkez açıklığı × chroma sabit ızgarada (8 × 5) taranır. Bütün kuralları geçenlerden **hedef tona (ham ton + seeded sapma) en yakın** olan seçilir, eşitlikte **gamut payı** (doğrusal RGB kanallarının [0,1] sınırına en küçük uzaklığı) en büyük (Aşama 3b; önce yalnızca gamut payı). Gerekçe: gamut payına göre seçim tonu pencerenin ±30° kenarına itiyor, altın açı düzenini bozuyordu (Aşama 3a bulgusu). Hiç geçen yoksa **esnek minΔE** (aşağıda). Seed yalnızca yönelimi, sapmayı ve arka planı belirler |
+| Esnek minΔE | **Gamut ve çamur kesin kural**: ihlal eden aday asla seçilmez (arka plan da kesin). Hiç aday geçmezse ton penceresindeki (hedef ton + ±30°/5°) her ton ve merkez için `|u_h|` (ve `|u_L| = w·|u_h|`) gamut, çamur ve arka plan geçene kadar küçültülür (ikili arama); ulaşılan minΔE'si en yüksek aday seçilir, eşitlikte hedef tona en yakın. **Taban** grid boyutuna bağlı: N ≤ 5 → 3.0 (`MinPairwiseDeltaE`), 8x8 → 2.5 (`MinDeltaEFloorLarge`), arada doğrusal (6x6 ≈ 2.83, 7x7 ≈ 2.67). Hedef eşik (`|u_h|` formülündeki) 3.0 kalır. Taban da sağlanamazsa en iyi aday uyarıyla alınır, self-test hata verir. Gerekçe: gamut dışı renk kırpılınca gradyan bozulur, çamur oyunu çirkinleştirir; minΔE'deki küçük kayıp (JND ≈ 2) büyük gridlerde kabul edilebilir |
 | Çamur | Kurallar (orta tonda düşük chroma, kahverengi/zeytin) köşelere değil **bütün hücrelere** uygulanır |
 | Renk körlüğü | Renk körlüğü bu sürümde hesaba katılmıyor; gerekirse ayrı erişilebilirlik konusu. (Aşama 2'de kaldırıldı: `CvdThresholdRatio`, `Oklab.SimulateCvd`, üretimdeki kontrol.) |
 | Arka plan | Her hücrenin arka plana ΔE'si ≥ `MinBackgroundDeltaE` (varsayılan 6); değilse merkez açıklığı aşağı kaydırılır |
@@ -406,7 +411,7 @@ Oklab bilinear karışımı tam doğrusal olur → `hücre = merkez + (x−½)·
 
 ### Ölçütler
 1. Yatay/dikey ortalama komşu adım ΔE oranı 0.7–1.4.
-2. minΔE ≥ eşik (`MinPairwiseDeltaE`).
+2. minΔE ≥ taban (`GetMinDeltaEFloor(N)`; hedef `MinPairwiseDeltaE`). Tabanın üstünde ama hedefin altında kalanlar hata değil, bilgi satırı (Aşama 3b).
 3. Bütün hücrelerde çamur yok.
 4. Bütün hücreler sRGB içinde (kırpma yok).
 5. Her satır ve sütunda açıklık ya da ton tek yönde değişiyor.
@@ -460,6 +465,18 @@ Oklab bilinear karışımı tam doğrusal olur → `hücre = merkez + (x−½)·
   gamut hataları **fiziksel** (o tonda ince ızgarada sığan en büyük |u_h| < hedef) ve **arama** (sığan ≥ hedef) diye ayrılır.
   Dosya: `Docs/selftest_v2_asama3a.md` (Aşama 2 dökümü `Docs/selftest_v2_asama2.md` olarak kalır).
 
+**Aşama 3b — Merkez aralığı, seçim ve esnek minΔE (tasarım)** — ✅ (2026-12-10)
+- Üç karar (gerekçeleri Kararlar tablosunda): `CenterLightness` 0.55–0.72 → **0.45–0.85** (adım ≈ 0.025); geçen adaylardan
+  **hedef tona en yakın** (eşitlikte gamut payı); hiç geçen yoksa **esnek minΔE** (gamut/çamur kesin, `|u_h|` küçültülür,
+  boyuta bağlı taban; yeni ayar `MinDeltaEFloorLarge` = 2.5).
+- `ColorInfo`: `Phase` 2 = esnek (taban üstü), 3 = taban altı; `HueVector` kullanılan, `TargetHueVector` hedef `|u_h|`.
+- Self-test: minΔE hatası tabana göre; hedef altı/taban üstü ayrı bilgi satırı; boyuta göre en düşük/ortalama minΔE;
+  merkez açıklığı eski aralığın dışına çıkan level'lar.
+- Sonuç (seed 12345): gamut 0, çamur 0 (3a: 19, 14); geçen aday 69 level (seeded 39, ±30° 30), esnek 10, taban altı 21
+  (hepsi 6x6+). Taban altı level'larda kullanılan `|u_h|` o tonda sığan en büyük `|u_h|`'ye eşit ya da çok yakın →
+  sınır fiziksel (sRGB gamut), arama değil. Ayar Aşama 3'te.
+- Döküm: `Docs/selftest_v2_asama3b.md` (3a dökümü `Docs/selftest_v2_asama3a.md` olarak kalır).
+
 **Aşama 3 — Görsel inceleme ve kayıt**
 - Generate All → genel bakış; `LightnessWeight` ve eşikler gözle ayarlanır. Save (GUID korunur).
 - Gameplay'de L1/L21/L66/L90 kontrolü. Doküman: 5. Renk, 8. gerekçeler (kritik kilidin yeni anlamı), 9. madde 5/6/10 durumu,
@@ -467,4 +484,5 @@ Oklab bilinear karışımı tam doğrusal olur → `hücre = merkez + (x−½)·
 
 ### Riskler
 - 8x8'de gamut: w = 0.8 ile `|u_h|` ≈ 0.26 gerekir; bazı ton aileleri sığmaz, sapma genişler ve altın açı düzeni biraz bozulur.
+  Aşama 3b'den beri gamut kesin, bu yüzden sığmayan tonlarda minΔE düşüyor (8x8'de en düşük 1.93, taban 2.5).
 - Kritik kilidin anlamı değişiyor: "renklerin sıkıştığı yer" yerine "kilitlerin dengeli dağılımı".

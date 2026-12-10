@@ -9,12 +9,14 @@ public static class GeneratorSelfTest
 {
     private const int TestSeed = 12345;
     private const string SettingsPath = "Assets/Levels/GeneratorSettings.asset";
-    private const string DumpPath = "Docs/selftest_v2_asama3a.md";
+    private const string DumpPath = "Docs/selftest_v2_asama3b.md";
 
     // v2 ölçüt eşikleri (Docs §11 Ölçütler).
     private const float MinStepRatio = 0.7f, MaxStepRatio = 1.4f;
     private const float MinConsecutiveHueDiff = 30f;
     private const int MaxSameOrientationRun = 2;
+    // Eski merkez açıklığı aralığı (Aşama 3a); dışına çıkan level'lar ayrıca raporlanır.
+    private const float OldCenterLightnessMin = 0.55f, OldCenterLightnessMax = 0.72f;
 
     /// <summary>Level başına kural adları (döküm ve özet tablolar).</summary>
     private static readonly string[] Rules = { "gamut", "çamur", "minΔE", "arka plan", "adım oranı", "tek yön" };
@@ -39,14 +41,17 @@ public static class GeneratorSelfTest
         table.AppendLine("  L | N |  P  K  C |  F | minΔE | yan");
 
         var dump = new StringBuilder();
-        dump.AppendLine("| L | N | yönelim | ham ton° | sapma° | son ton° | aşama | merkez L | merkez C | geçmeyen | minΔE | adım oranı | hedef \\|u_h\\| | sığan en büyük \\|u_h\\| |");
-        dump.AppendLine("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+        dump.AppendLine("| L | N | yönelim | ham ton° | sapma° | son ton° | aşama | merkez L | merkez C | geçmeyen | minΔE | taban | adım oranı | hedef \\|u_h\\| | kullanılan \\|u_h\\| | sığan en büyük \\|u_h\\| |");
+        dump.AppendLine("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+        var infoLines = new List<string>();   // taban üstü ama hedef altı minΔE
+        var outsideOld = new List<string>();  // merkez L eski aralığın dışında
+        var deBySize = new SortedDictionary<int, List<float>>();
         var rawHist = new int[12];
         var finalHist = new int[12];
         int physicalGamut = 0, searchGamut = 0, muddy = 0;
         var bySize = new SortedDictionary<int, int[]>();
         var byHue = new int[12, Rules.Length + 1]; // son sütun: level sayısı
-        int candidateFailLevels = 0;
+        int candidateFailLevels = 0, flexLevels = 0;
         var infos = new ColorSortGenerator.ColorInfo[levelCount];
         var sizes = new int[levelCount];
 
@@ -59,7 +64,8 @@ public static class GeneratorSelfTest
             int num = i + 1;
             infos[i] = info;
             sizes[i] = a.Row;
-            if (info.Fails != null) candidateFailLevels++;
+            if (info.Phase == 3) candidateFailLevels++;
+            if (info.Phase == 2) flexLevels++;
 
             if (!Same(a, b)) errors.Add($"L{num}: aynı seed farklı sonuç verdi.");
             if (a.Solution == null || a.Solution.Count != a.Row * a.Col)
@@ -71,9 +77,17 @@ public static class GeneratorSelfTest
                             errors.Add($"L{num}: Solution[{r},{c}] GradientColor ile uyuşmuyor.");
 
             float de = ColorSortGenerator.MinPairwiseDeltaE(a);
-            if (de < settings.MinPairwiseDeltaE)
-                errors.Add($"L{num}: minΔE {de:F2} < eşik {settings.MinPairwiseDeltaE:F2}.");
+            float floor = settings.GetMinDeltaEFloor(a.Row);
+            if (de < floor)
+                errors.Add($"L{num}: minΔE {de:F2} < taban {floor:F2}.");
+            else if (de < settings.MinPairwiseDeltaE)
+                infoLines.Add($"L{num} ({a.Row}x{a.Row}): minΔE {de:F2} hedefin ({settings.MinPairwiseDeltaE:F2}) altında, " +
+                              $"tabanın ({floor:F2}) üstünde.");
             if (de < worstDE) { worstDE = de; worstLevel = num; }
+            if (!deBySize.ContainsKey(a.Row)) deBySize[a.Row] = new List<float>();
+            deBySize[a.Row].Add(de);
+            if (info.CenterL > OldCenterLightnessMax + 1e-4f || info.CenterL < OldCenterLightnessMin - 1e-4f)
+                outsideOld.Add($"L{num} ({a.Row}x{a.Row}): merkez L {info.CenterL:F3}, ton {info.Hue:F1}°");
 
             int free = a.Row * a.Col - a.LockedCells.Count;
             if (free < 2) errors.Add($"L{num}: serbest hücre {free} < 2.");
@@ -105,7 +119,7 @@ public static class GeneratorSelfTest
             var failed = new bool[Rules.Length];
             failed[0] = info.OutOfGamut;
             failed[1] = mud > 0;
-            failed[2] = de < settings.MinPairwiseDeltaE;
+            failed[2] = de < floor;
             failed[3] = bgDE < settings.MinBackgroundDeltaE;
             failed[4] = ratio < MinStepRatio || ratio > MaxStepRatio;
             failed[5] = lines.Count > 0;
@@ -134,15 +148,15 @@ public static class GeneratorSelfTest
             byHue[bin, Rules.Length]++;
 
             float maxFit = MaxFittingHueVector(a.Row, info.Diagonal, info.Hue, settings);
-            if (failed[0]) { if (maxFit < info.HueVector) physicalGamut++; else searchGamut++; }
+            if (failed[0]) { if (maxFit < info.TargetHueVector) physicalGamut++; else searchGamut++; }
             if (failed[1]) muddy++;
             rawHist[Mathf.Clamp((int)(info.RawHue / 30f), 0, 11)]++;
             finalHist[bin]++;
-            string phase = info.Phase == 0 ? "seeded" : info.Phase == 1 ? "±30°" : "aday yok";
+            string phase = info.Phase == 0 ? "seeded" : info.Phase == 1 ? "±30°" : info.Phase == 2 ? "esnek" : "aday yok";
             dump.AppendLine($"| {num} | {a.Row} | {Orientation(info)} | {info.RawHue:F1} | {info.Jitter:+0.0;−0.0} | {info.Hue:F1} | {phase} | " +
                             $"{info.CenterL:F3} | {info.CenterC:F3} | " +
-                            $"{(names.Count == 0 ? "—" : string.Join(", ", names))} | {de:F2} | {ratio:F2} | " +
-                            $"{info.HueVector:F3} | {maxFit:F3} |");
+                            $"{(names.Count == 0 ? "—" : string.Join(", ", names))} | {de:F2} | {floor:F2} | {ratio:F2} | " +
+                            $"{info.TargetHueVector:F3} | {info.HueVector:F3} | {maxFit:F3} |");
 
             table.AppendLine($"{num,3} | {a.Row} | {plan.Fixed,2} {plan.CornerNeighbors,2} {plan.Critical,2} | {free,2} | {de,5:F2} | {adjacent,3}");
 
@@ -194,13 +208,28 @@ public static class GeneratorSelfTest
 
         string summary = $"{levelCount} level, seed {TestSeed}, en düşük minΔE {worstDE:F2} (L{worstLevel}), " +
                          $"bozuk satır/sütun {brokenLines}, komşuluk uyarılı level {adjacentLevels}, " +
-                         $"aday bulamayan level {candidateFailLevels} (gamut: fiziksel {physicalGamut}, arama {searchGamut}; " +
-                         $"çamur {muddy})" + (tempSettings ? ", varsayılan ayarlar" : "");
+                         $"esnek minΔE level {flexLevels}, aday bulamayan level {candidateFailLevels} " +
+                         $"(gamut: fiziksel {physicalGamut}, arama {searchGamut}; çamur {muddy}), " +
+                         $"hedef altı taban üstü {infoLines.Count}, eski merkez L aralığı dışı {outsideOld.Count}" +
+                         (tempSettings ? ", varsayılan ayarlar" : "");
 
-        string tables = SummaryTables(bySize, byHue);
+        var deTable = new StringBuilder();
+        deTable.AppendLine("## Grid boyutuna göre minΔE");
+        deTable.AppendLine();
+        deTable.AppendLine("| N | taban | en düşük | ortalama | hedef altı taban üstü |");
+        deTable.AppendLine("|---|---|---|---|---|");
+        foreach (var kv in deBySize)
+        {
+            float fl = settings.GetMinDeltaEFloor(kv.Key);
+            int below = kv.Value.Count(v => v >= fl && v < settings.MinPairwiseDeltaE);
+            deTable.AppendLine($"| {kv.Key}x{kv.Key} | {fl:F2} | {kv.Value.Min():F2} | {kv.Value.Average():F2} | {below} |");
+        }
+        string tables = SummaryTables(bySize, byHue) + "\n" + deTable;
+        if (infoLines.Count > 0)
+            Debug.Log($"[GeneratorSelfTest] Bilgi: hedef altı, taban üstü minΔE ({infoLines.Count} level)\n" + string.Join("\n", infoLines));
         Debug.Log("[GeneratorSelfTest] Level başına döküm\n" + dump + "\n" + tables);
         var md = new StringBuilder();
-        md.AppendLine("# Self-test — Renk v2, Aşama 3a (ton dağılımı, deterministik tarama)");
+        md.AppendLine("# Self-test — Renk v2, Aşama 3b (merkez L 0.45–0.85, hedef tona en yakın, esnek minΔE)");
         md.AppendLine();
         md.AppendLine($"`Tools/ColorSort/Run Generator Self-Test` çıktısı. {summary}. " +
                       $"Hata: {errors.Count}. Bu dosya her çalıştırmada yeniden yazılır.");
@@ -208,7 +237,11 @@ public static class GeneratorSelfTest
         md.AppendLine("- **hedef |u_h|** = max(kontrast eğrisi, eşik × (N−1) / w). **sığan en büyük |u_h|**: o ton ve yönelimde, merkez " +
                       "L/C aralığı ince ızgarada taranarak bütün hücrelerin sRGB içinde kaldığı en büyük |u_h| (yalnızca gamut). " +
                       "Gamut hatası **fiziksel**: sığan < hedef; **arama**: sığan ≥ hedef ama seçilen aday gamut dışı.");
-        md.AppendLine("- **aşama**: seeded = ham ton + seeded sapmada geçen aday; ±30° = genişlemede geçen aday; aday yok = en iyi aday.");
+        md.AppendLine("- **aşama**: seeded = ham ton + seeded sapmada geçen aday; ±30° = genişlemede geçen aday; esnek = hiç aday geçmedi, " +
+                      "|u_h| gamut/çamur/arka plan geçene kadar küçültüldü ve minΔE tabanın üstünde; aday yok = taban da sağlanamadı (en iyi aday).");
+        md.AppendLine($"- **minΔE**: hata tabana göre (N ≤ 5: {settings.MinPairwiseDeltaE:F2}, 8x8: {settings.MinDeltaEFloorLarge:F2}, arada doğrusal); " +
+                      $"hedef ({settings.MinPairwiseDeltaE:F2}) altında ama taban üstünde kalanlar hata değil, aşağıda bilgi satırı. " +
+                      "**hedef |u_h|** formülden, **kullanılan |u_h|** esnek aşamada küçültülmüş değer.");
         md.AppendLine($"- Ölçüt eşikleri: adım oranı {MinStepRatio}–{MaxStepRatio}; ardışık ton farkı ≥ {MinConsecutiveHueDiff}°; " +
                       $"aynı yönelim en fazla {MaxSameOrientationRun} level üst üste (3x3 hariç).");
         md.AppendLine();
@@ -219,6 +252,16 @@ public static class GeneratorSelfTest
         md.AppendLine("|---|" + string.Concat(System.Linq.Enumerable.Repeat("---|", 12)));
         md.AppendLine("| ham ton | " + string.Join(" | ", rawHist) + " |");
         md.AppendLine("| son ton | " + string.Join(" | ", finalHist) + " |");
+        md.AppendLine();
+        md.AppendLine("## Bilgi: hedef altı, taban üstü minΔE");
+        md.AppendLine();
+        if (infoLines.Count == 0) md.AppendLine("- Yok.");
+        foreach (var l in infoLines) md.AppendLine("- " + l);
+        md.AppendLine();
+        md.AppendLine($"## Merkez açıklığı eski aralığın ({OldCenterLightnessMin}–{OldCenterLightnessMax}) dışında: {outsideOld.Count} level");
+        md.AppendLine();
+        if (outsideOld.Count == 0) md.AppendLine("- Yok.");
+        foreach (var l in outsideOld) md.AppendLine("- " + l);
         md.AppendLine();
         md.AppendLine("## Çapraz oranı");
         md.AppendLine();
