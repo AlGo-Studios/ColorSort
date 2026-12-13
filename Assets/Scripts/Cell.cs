@@ -12,6 +12,7 @@ public class Cell : MonoBehaviour
     public bool hasMoveFinished => !moveAnimation.IsActive();
 
     [SerializeField] private SpriteRenderer _bgSprite;
+    [SerializeField] private SpriteRenderer _lockDotRenderer;
     [SerializeField] private float _startScaleDelay = 0.04f;
     [SerializeField] private float _startScaleTime = 0.2f;
     [SerializeField] private float _startMoveAnimationTime = 0.32f;
@@ -26,10 +27,21 @@ public class Cell : MonoBehaviour
     private const int FRONT = 1;
     private const int BACK = 0;
 
-    public void Init(Color color, int x, int y)
+    public void Init(Color color, int x, int y, bool isLocked = false)
     {
         Color = color;
         _bgSprite.color = Color;
+        if (_lockDotRenderer != null)
+        {
+            _lockDotRenderer.gameObject.SetActive(isLocked);
+            if (isLocked)
+            {
+                float luminance = 0.2126f * color.r + 0.7152f * color.g + 0.0722f * color.b;
+                _lockDotRenderer.color = luminance > 0.55f
+                    ? new Color(0.004f, 0.086f, 0.118f, 0.75f)
+                    : new Color(1f, 1f, 1f, 0.85f);
+            }
+        }
         Position = new Vector2Int(x, y);
         transform.localPosition = new Vector3(x, y, 0);
         transform.localScale = Vector3.zero;

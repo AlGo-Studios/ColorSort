@@ -4,6 +4,8 @@ using UnityEngine;
 
 public class GameManager : MonoBehaviour
 {
+    public const string LevelKey = "Level";
+
     public static int Rows;
     public static int Cols;
 
@@ -20,6 +22,15 @@ public class GameManager : MonoBehaviour
     [Tooltip("Grid'in sığdırılacağı UI alanı (SafeArea altında). Boşsa GridParent'ın sahnedeki konum/ölçeği kullanılır.")]
     [SerializeField] private RectTransform _gridArea;
     [SerializeField, Range(0f, 0.5f)] private float _padding = 0.05f;
+    [SerializeField] private GameObject _pausePanel;
+    [SerializeField] private GameObject _losePanel;
+    [SerializeField] private GameObject _winPanel;
+    [SerializeField] private TMP_Text _winMovesText;
+    [SerializeField] private TMP_Text _winBestText;
+    [SerializeField] private GameObject _pauseButton;
+    [SerializeField] private GameObject _tutorialHint;
+    [SerializeField] private TMP_Text _tutorialBannerText;
+    [SerializeField] private TutorialGuide _tutorialGuide;
 
 
     private int levelNum;
@@ -28,8 +39,11 @@ public class GameManager : MonoBehaviour
 
     private bool hasGameStarted;
     private bool hasGameFinished;
+    private bool isPaused;
     private bool canMove;
     private bool canStartClicking;
+    private bool tutorialActive;
+    private bool isTutorialLevel;
 
     private Tween playStartTween;
     private Tween playNextTween;
@@ -50,6 +64,7 @@ public class GameManager : MonoBehaviour
         Application.targetFrameRate = 60;
 #endif
         hasGameFinished = false;
+        isPaused = false;
         canMove = false;
         canStartClicking = false;
         hasGameStarted = false;
@@ -57,7 +72,8 @@ public class GameManager : MonoBehaviour
 
     private void Start()
     {
-        levelNum = PlayerPrefs.GetInt("Level", 1);
+        levelNum = LevelProgress.CurrentLevel;
+        isTutorialLevel = levelNum == 1 && !LevelProgress.IsTutorialDone;
 
         Level listLevel = _levelList != null ? _levelList.GetLevel(levelNum) : null;
         if (listLevel != null) _currentlevelData = listLevel;
@@ -66,8 +82,8 @@ public class GameManager : MonoBehaviour
         Cols = _currentlevelData.Col;
 
         moveNum = 0;
-        bestNum = PlayerPrefs.GetInt("Best" + levelNum.ToString(), 0);
-        _levelText.text = levelNum.ToString();
+        bestNum = isTutorialLevel ? 0 : PlayerPrefs.GetInt("Best" + levelNum.ToString(), 0);
+        _levelText.text = isTutorialLevel ? "TUT" : levelNum.ToString();
         _movesText.text = moveNum.ToString();
         _bestText.text = bestNum.ToString();
 
@@ -76,8 +92,21 @@ public class GameManager : MonoBehaviour
         playStartTween = _playButtonTransform
             .DOScale(_playButtonTransform.localScale * 1.1f, 1f)
             .SetEase(Ease.Linear)
-            .SetLoops(-1, LoopType.Yoyo);
+            .SetLoops(-1, LoopType.Yoyo)
+            .SetLink(gameObject);
         playStartTween.Play();
+
+        if (_pausePanel != null) _pausePanel.SetActive(false);
+        if (_losePanel != null) _losePanel.SetActive(false);
+        if (_winPanel != null) _winPanel.SetActive(false);
+        if (_pauseButton != null) _pauseButton.SetActive(true);
+        if (_tutorialGuide != null) _tutorialGuide.SetVisible(false);
+        if (_tutorialHint != null)
+        {
+            _tutorialHint.SetActive(isTutorialLevel);
+            if (isTutorialLevel && _tutorialBannerText != null)
+                _tutorialBannerText.text = "TAP PLAY TO START";
+        }
 
         LayoutGrid();
         SpawnCells();
@@ -110,6 +139,10 @@ public class GameManager : MonoBehaviour
 
     private void LateUpdate()
     {
+        if (_tutorialGuide != null)
+            _tutorialGuide.SetVisible(tutorialActive && canMove && selectedCell == null
+                                      && !isPaused && !hasGameFinished);
+
         // Ekran / safe area değişince yeniden yerleşim; sürükleme sırasında ertelenir.
         if (selectedCell != null) return;
         if (Screen.safeArea != lastSafeArea
@@ -131,7 +164,9 @@ public class GameManager : MonoBehaviour
                 Color currentColor = Level.GradientColor(_currentlevelData, x, y);
                 correctColors[x, y] = currentColor;
                 cells[x, y] = Instantiate(_cellPrefab, _gridParent);
-                cells[x, y].Init(currentColor, y, x);
+                bool isLocked = _currentlevelData.LockedCells != null
+                    && _currentlevelData.LockedCells.Contains(new Vector2Int(x, y));
+                cells[x, y].Init(currentColor, y, x, isLocked);
             }
         }
     }
@@ -149,34 +184,37 @@ public class GameManager : MonoBehaviour
         playStartTween.Kill();
         playStartTween = null;
 
-        int shuffleAttempts = 0;
-        do
+        if (isTutorialLevel)
         {
-        for (int i = 0; i < Rows; i++)
-        {
-            for (int j = 0; j < Cols; j++)
-            {
-                if (_currentlevelData.LockedCells.Contains(new Vector2Int(i, j)))
-                {
-                    continue;
-                }
-
-                int swapX, swapY;
-                do
-                {
-                    swapX = Random.Range(0, Rows);
-                    swapY = Random.Range(0, Cols);
-                } while (_currentlevelData.LockedCells.Contains(new Vector2Int(swapX, swapY)));
-                Cell temp = cells[i, j];
-                cells[i, j] = cells[swapX, swapY];
-                Vector2Int swappedPosition = cells[swapX, swapY].Position;
-                cells[i, j].Position = temp.Position;
-                cells[swapX, swapY] = temp;
-                temp.Position = swappedPosition;
-            }
+            // Öğretici level'da yalnızca merkezdeki iki komşu karoyu değiştir (tek hamlede çözülür).
+            SwapCells(1, 1, 1, 2);
         }
-        shuffleAttempts++;
-        } while (IsSolved() && shuffleAttempts < 100);
+        else
+        {
+            int shuffleAttempts = 0;
+            do
+            {
+            for (int i = 0; i < Rows; i++)
+            {
+                for (int j = 0; j < Cols; j++)
+                {
+                    if (_currentlevelData.LockedCells.Contains(new Vector2Int(i, j)))
+                    {
+                        continue;
+                    }
+
+                    int swapX, swapY;
+                    do
+                    {
+                        swapX = Random.Range(0, Rows);
+                        swapY = Random.Range(0, Cols);
+                    } while (_currentlevelData.LockedCells.Contains(new Vector2Int(swapX, swapY)));
+                    SwapCells(i, j, swapX, swapY);
+                }
+            }
+            shuffleAttempts++;
+            } while (IsSolved() && shuffleAttempts < 100);
+        }
 
         for (int i = 0; i < Rows; i++)
         {
@@ -192,7 +230,7 @@ public class GameManager : MonoBehaviour
 
     private void Update()
     {
-        if (hasGameFinished) return;
+        if (isPaused || hasGameFinished) return;
 
         if (!hasGameStarted) return;
 
@@ -208,6 +246,7 @@ public class GameManager : MonoBehaviour
             }
             canStartClicking = true;
             canMove = true;
+            TryStartTutorial();
         }
 
         if (!canMove)
@@ -238,6 +277,7 @@ public class GameManager : MonoBehaviour
                 }
                 startPos = mousePos2D;
                 selectedCell.SelectedMoveStart();
+                SoundFeedback.PlayPickup();
             }
         }
         else if (Input.GetMouseButton(0))
@@ -257,8 +297,8 @@ public class GameManager : MonoBehaviour
             canMove = false;
             Vector2 pos = (Vector2)selectedCell.gameObject.transform.localPosition +
                 new Vector2(0.5f, 0.5f);
-            int row = (int)pos.y;
-            int col = (int)pos.x;
+            int row = Mathf.Clamp((int)pos.y, 0, Rows - 1);
+            int col = Mathf.Clamp((int)pos.x, 0, Cols - 1);
             movedCell = cells[row, col];
             if (_currentlevelData.LockedCells.Contains(new Vector2Int(row, col))
                 || movedCell == selectedCell)
@@ -279,6 +319,9 @@ public class GameManager : MonoBehaviour
 
             moveNum++;
             _movesText.text = moveNum.ToString();
+            SoundFeedback.PlaySwap();
+            tutorialActive = false;
+            if (_tutorialHint != null && _tutorialHint.activeSelf) _tutorialHint.SetActive(false);
         }
     }
 
@@ -307,21 +350,42 @@ public class GameManager : MonoBehaviour
         }
 
         hasGameFinished = true;
-        if (bestNum == 0 || bestNum > moveNum)
+        if (isTutorialLevel)
         {
-            bestNum = moveNum;
+            LevelProgress.CompleteTutorial();
         }
-        PlayerPrefs.SetInt("Best" + levelNum.ToString(), bestNum);
-        _bestText.text = bestNum.ToString();
-        PlayerPrefs.SetInt("Level", levelNum + 1);
-        PlayerPrefs.Save();
+        else
+        {
+            if (bestNum == 0 || bestNum > moveNum)
+            {
+                bestNum = moveNum;
+            }
+            PlayerPrefs.SetInt("Best" + levelNum.ToString(), bestNum);
+            _bestText.text = bestNum.ToString();
+            LevelProgress.CompleteLevel(levelNum);
+        }
 
-        _nextButtonTransform.gameObject.SetActive(true);
-        playNextTween = _nextButtonTransform
-            .DOScale(1.1f, 1f)
-            .SetEase(Ease.Linear)
-            .SetLoops(-1, LoopType.Yoyo);
-        playNextTween.Play();
+        if (_pauseButton != null) _pauseButton.SetActive(false);
+        if (_tutorialHint != null) _tutorialHint.SetActive(false);
+        tutorialActive = false;
+        SoundFeedback.PlayWin();
+
+        if (_winPanel != null)
+        {
+            if (_winMovesText != null) _winMovesText.text = isTutorialLevel ? "TUTORIAL COMPLETE" : $"MOVES: {moveNum}";
+            if (_winBestText != null) _winBestText.text = isTutorialLevel ? "READY FOR LEVEL 1" : $"BEST: {bestNum}";
+            _winPanel.SetActive(true);
+        }
+        else if (_nextButtonTransform != null)
+        {
+            _nextButtonTransform.gameObject.SetActive(true);
+            playNextTween = _nextButtonTransform
+                .DOScale(1.1f, 1f)
+                .SetEase(Ease.Linear)
+                .SetLoops(-1, LoopType.Yoyo)
+                .SetLink(gameObject);
+            playNextTween.Play();
+        }
 
         for (int i = 0; i < Rows; i++)
         {
@@ -334,16 +398,123 @@ public class GameManager : MonoBehaviour
 
     public void ClickedNextButton()
     {
+        if (IsAnyCellStartTweenPlaying()) return;
+
+        PrepareToLeave();
+        SceneLoader.LoadGameplay();
+    }
+
+    public void ReplayAfterWin()
+    {
+        if (IsAnyCellStartTweenPlaying()) return;
+
+        LevelProgress.SelectLevel(levelNum);
+        PrepareToLeave();
+        SceneLoader.LoadGameplay();
+    }
+
+    private bool IsAnyCellStartTweenPlaying()
+    {
         for (int i = 0; i < Rows; i++)
-        {
             for (int j = 0; j < Cols; j++)
-            {
                 if (cells[i, j].IsStartTweenPlaying)
-                    return;
+                    return true;
+        return false;
+    }
+
+    public void Pause()
+    {
+        if (isPaused || hasGameFinished) return;
+
+        CancelActiveDrag();
+        isPaused = true;
+        if (_pausePanel != null) _pausePanel.SetActive(true);
+    }
+
+    private void SwapCells(int ax, int ay, int bx, int by)
+    {
+        Cell temp = cells[ax, ay];
+        cells[ax, ay] = cells[bx, by];
+        Vector2Int swappedPosition = cells[bx, by].Position;
+        cells[ax, ay].Position = temp.Position;
+        cells[bx, by] = temp;
+        temp.Position = swappedPosition;
+    }
+
+    private void TryStartTutorial()
+    {
+        if (!isTutorialLevel || _tutorialGuide == null || moveNum > 0) return;
+
+        for (int r = 0; r < Rows; r++)
+        {
+            for (int c = 0; c < Cols; c++)
+            {
+                if (cells[r, c].Color == correctColors[r, c]) continue;
+                for (int tr = 0; tr < Rows; tr++)
+                {
+                    for (int tc = 0; tc < Cols; tc++)
+                    {
+                        if (correctColors[tr, tc] != cells[r, c].Color
+                            || cells[tr, tc].Color == correctColors[tr, tc]) continue;
+
+                        _tutorialGuide.Setup(new Vector2Int(c, r), new Vector2Int(tc, tr));
+                        tutorialActive = true;
+                        if (_tutorialHint != null) _tutorialHint.SetActive(true);
+                        if (_tutorialBannerText != null)
+                            _tutorialBannerText.text = "DRAG TO SWAP";
+                        return;
+                    }
+                }
             }
         }
+    }
 
-        playNextTween.Kill();
-        UnityEngine.SceneManagement.SceneManager.LoadScene(0);
+    private void CancelActiveDrag()
+    {
+        // Sürükleme ortasında panel açılırsa hücreyi hamle saymadan yerine bırak.
+        if (canMove && selectedCell != null)
+        {
+            movedCell = selectedCell;
+            canMove = false;
+            selectedCell.SelectedMoveEnd();
+        }
+    }
+
+    public void Resume()
+    {
+        isPaused = false;
+        if (_pausePanel != null) _pausePanel.SetActive(false);
+    }
+
+    public void RestartLevel()
+    {
+        if (hasGameFinished) return;
+        PrepareToLeave();
+        SceneLoader.LoadGameplay();
+    }
+
+    public void GiveUp()
+    {
+        if (hasGameFinished) return;
+        if (_losePanel != null)
+        {
+            isPaused = true;
+            if (_pausePanel != null) _pausePanel.SetActive(false);
+            _losePanel.SetActive(true);
+            return;
+        }
+        ReturnToMenu();
+    }
+
+    public void ReturnToMenu()
+    {
+        PrepareToLeave();
+        SceneLoader.LoadMenu();
+    }
+
+    private void PrepareToLeave()
+    {
+        isPaused = true;
+        DOTween.KillAll();
     }
 }

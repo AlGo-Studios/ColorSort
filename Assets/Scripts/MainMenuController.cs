@@ -1,0 +1,102 @@
+using DG.Tweening;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+
+public class MainMenuController : MonoBehaviour
+{
+    [SerializeField] private TMP_Text _playButtonText;
+    [SerializeField] private TMP_Text _levelsCountText;
+    [SerializeField] private LevelList _levelList;
+    [SerializeField] private Button _levelSelectButton;
+    [SerializeField] private LevelSelectPanel _levelSelectPanel;
+    [SerializeField] private GameObject _settingsPanel;
+    [SerializeField] private GameObject _helpPanel;
+    [SerializeField] private GameObject _quitButton;
+    [SerializeField] private RectTransform _logoTileA;
+    [SerializeField] private RectTransform _logoTileB;
+
+    private Sequence logoSeq;
+
+    private void Awake()
+    {
+#if UNITY_ANDROID || UNITY_IOS
+        Application.targetFrameRate = 60;
+#endif
+    }
+
+    private void Start()
+    {
+        RefreshUI();
+
+        if (_levelSelectButton != null)
+            _levelSelectButton.interactable = _levelSelectPanel != null;
+
+        if (_levelSelectPanel != null) _levelSelectPanel.Close();
+        if (_settingsPanel != null) _settingsPanel.SetActive(false);
+        if (_helpPanel != null) _helpPanel.SetActive(false);
+
+        if (_quitButton != null)
+            _quitButton.SetActive(Application.platform == RuntimePlatform.Android);
+
+        StartLogoMotion();
+    }
+
+    public void RefreshUI()
+    {
+        int max = LevelProgress.MaxUnlockedLevel;
+        if (_playButtonText != null)
+            _playButtonText.text = max > 1 ? $"CONTINUE · {max}" : "PLAY";
+
+        if (_levelsCountText != null)
+        {
+            int total = _levelList != null && _levelList.Levels != null ? _levelList.Levels.Count : 100;
+            _levelsCountText.text = $"{Mathf.Min(max, total)} / {total}";
+        }
+    }
+
+    private void StartLogoMotion()
+    {
+        if (_logoTileA == null || _logoTileB == null) return;
+        Vector2 posA = _logoTileA.anchoredPosition;
+        Vector2 posB = _logoTileB.anchoredPosition;
+
+        logoSeq = DOTween.Sequence()
+            .AppendInterval(2.4f)
+            .Append(_logoTileA.DOAnchorPos(posB, 0.55f).SetEase(Ease.InOutCubic))
+            .Join(_logoTileB.DOAnchorPos(posA, 0.55f).SetEase(Ease.InOutCubic))
+            .AppendInterval(1.2f)
+            .Append(_logoTileA.DOAnchorPos(posA, 0.55f).SetEase(Ease.InOutCubic))
+            .Join(_logoTileB.DOAnchorPos(posB, 0.55f).SetEase(Ease.InOutCubic))
+            .SetLoops(-1, LoopType.Restart)
+            .SetLink(gameObject);
+        logoSeq.Play();
+    }
+
+    public void ClickedPlay()
+    {
+        LevelProgress.SelectLevel(LevelProgress.MaxUnlockedLevel);
+        SceneLoader.LoadGameplay();
+    }
+
+    public void ClickedLevelSelect()
+    {
+        if (_settingsPanel != null) _settingsPanel.SetActive(false);
+        if (_helpPanel != null) _helpPanel.SetActive(false);
+        if (_levelSelectPanel != null) _levelSelectPanel.Open();
+    }
+
+    public void ClickedSettings()
+    {
+        if (_helpPanel != null) _helpPanel.SetActive(false);
+        if (_settingsPanel != null) _settingsPanel.SetActive(!_settingsPanel.activeSelf);
+    }
+
+    public void ClickedHelp()
+    {
+        if (_settingsPanel != null) _settingsPanel.SetActive(false);
+        if (_helpPanel != null) _helpPanel.SetActive(!_helpPanel.activeSelf);
+    }
+
+    public void ClickedQuit() => Application.Quit();
+}

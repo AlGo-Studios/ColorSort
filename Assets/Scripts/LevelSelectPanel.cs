@@ -1,0 +1,121 @@
+using System.Collections.Generic;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+
+public class LevelSelectPanel : MonoBehaviour
+{
+    private static readonly int[] GridSizes = { 3, 4, 5, 6, 7, 8 };
+    private static readonly Color[] SizeColors =
+    {
+        new Color(0.353f, 0.561f, 0.482f, 1f), // 3x3: Warm Sage   #5A8F7B
+        new Color(0.227f, 0.490f, 0.549f, 1f), // 4x4: Teal Mist   #3A7D8C
+        new Color(0.788f, 0.541f, 0.235f, 1f), // 5x5: Amber Ochre #C98A3C
+        new Color(0.769f, 0.365f, 0.278f, 1f), // 6x6: Terracotta  #C45D47
+        new Color(0.482f, 0.357f, 0.549f, 1f), // 7x7: Plum        #7B5B8C
+        new Color(0.243f, 0.290f, 0.380f, 1f), // 8x8: Indigo      #3E4A61
+    };
+    private static readonly Color InactiveTabBg = new Color(0.929f, 0.906f, 0.863f, 1f); // #EDE7DC
+    private static readonly Color InkText = new Color(0.110f, 0.106f, 0.094f, 1f);       // #1C1B18
+    private static readonly Color PaperText = new Color(0.988f, 0.976f, 0.957f, 1f);     // #FCF9F4
+
+    [SerializeField] private LevelList _levelList;
+    [SerializeField] private LevelSelectItem _itemPrefab;
+    [SerializeField] private ScrollRect _scrollRect;
+    [Tooltip("ScrollRect content'i; Constraint = Fixed Column Count olmalı.")]
+    [SerializeField] private GridLayoutGroup _grid;
+    [SerializeField] private Image[] _tabBackgrounds;
+    [SerializeField] private TMP_Text[] _tabLabels;
+
+    private readonly List<LevelSelectItem> activeItems = new List<LevelSelectItem>();
+    private int selectedSize = 3;
+    private bool isLoading;
+
+    public void Open()
+    {
+        gameObject.SetActive(true);
+        int max = LevelProgress.MaxUnlockedLevel;
+        int defaultSize = GetSizeForLevel(max);
+        SelectSize(defaultSize);
+    }
+
+    public void Close() => gameObject.SetActive(false);
+
+    public void SelectSize(int size)
+    {
+        selectedSize = Mathf.Clamp(size, 3, 8);
+        RefreshTabs();
+        RebuildItemsForSize(selectedSize);
+        ScrollToTopOrCurrent();
+    }
+
+    private int GetSizeForLevel(int levelNum)
+    {
+        if (_levelList == null || _levelList.Levels == null || _levelList.Levels.Count == 0) return 3;
+        int idx = Mathf.Clamp(levelNum - 1, 0, _levelList.Levels.Count - 1);
+        Level l = _levelList.Levels[idx];
+        return l != null ? Mathf.Clamp(l.Row, 3, 8) : 3;
+    }
+
+    private Color GetColorForSize(int size)
+    {
+        for (int i = 0; i < GridSizes.Length; i++)
+            if (GridSizes[i] == size) return SizeColors[i];
+        return SizeColors[0];
+    }
+
+    private void RefreshTabs()
+    {
+        if (_tabBackgrounds == null || _tabLabels == null) return;
+        for (int i = 0; i < GridSizes.Length && i < _tabBackgrounds.Length && i < _tabLabels.Length; i++)
+        {
+            bool active = GridSizes[i] == selectedSize;
+            if (_tabBackgrounds[i] != null)
+                _tabBackgrounds[i].color = active ? SizeColors[i] : InactiveTabBg;
+            if (_tabLabels[i] != null)
+                _tabLabels[i].color = active ? PaperText : InkText;
+        }
+    }
+
+    private void RebuildItemsForSize(int size)
+    {
+        foreach (var item in activeItems)
+            if (item != null) Destroy(item.gameObject);
+        activeItems.Clear();
+
+        if (_levelList == null || _levelList.Levels == null || _itemPrefab == null || _grid == null)
+            return;
+
+        int max = LevelProgress.MaxUnlockedLevel;
+        Color groupColor = GetColorForSize(size);
+
+        for (int i = 0; i < _levelList.Levels.Count; i++)
+        {
+            Level lvl = _levelList.Levels[i];
+            if (lvl == null || lvl.Row != size) continue;
+
+            int num = i + 1;
+            LevelSelectItem item = Instantiate(_itemPrefab, _grid.transform);
+            item.Init(num, lvl, groupColor, OnItemClicked);
+            item.Refresh(max);
+            activeItems.Add(item);
+        }
+    }
+
+    private void ScrollToTopOrCurrent()
+    {
+        if (_scrollRect == null || _grid == null) return;
+        var contentRt = _grid.GetComponent<RectTransform>();
+        LayoutRebuilder.ForceRebuildLayoutImmediate(contentRt);
+        Canvas.ForceUpdateCanvases();
+        _scrollRect.StopMovement();
+        _scrollRect.verticalNormalizedPosition = 1f;
+    }
+
+    private void OnItemClicked(int level)
+    {
+        if (isLoading || !LevelProgress.SelectLevel(level)) return;
+        isLoading = true;
+        SceneLoader.LoadGameplay();
+    }
+}

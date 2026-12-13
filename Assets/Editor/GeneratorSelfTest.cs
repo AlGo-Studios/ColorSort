@@ -57,11 +57,17 @@ public static class GeneratorSelfTest
 
         for (int i = 0; i < levelCount; i++)
         {
+            int num = i + 1;
             var a = ScriptableObject.CreateInstance<Level>();
             var b = ScriptableObject.CreateInstance<Level>();
+            var saved = AssetDatabase.LoadAssetAtPath<Level>($"Assets/Levels/Level_{num:D3}.asset");
+            if (saved != null)
+            {
+                a.RerollOffset = saved.RerollOffset;
+                b.RerollOffset = saved.RerollOffset;
+            }
             ColorSortGenerator.Fill(a, i, TestSeed, settings, out var info);
             ColorSortGenerator.Fill(b, i, TestSeed, settings);
-            int num = i + 1;
             infos[i] = info;
             sizes[i] = a.Row;
             if (info.Phase == 3) candidateFailLevels++;
