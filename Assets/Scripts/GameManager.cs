@@ -36,6 +36,10 @@ public class GameManager : MonoBehaviour
     [Tooltip("Ipucu butonu (kuruluma sonra baglanir; bos olabilir).")]
     [SerializeField] private UnityEngine.UI.Button _hintButton;
     [SerializeField] private TMP_Text _hintCountText;
+    [SerializeField] private GameObject _adOfferPanel;
+    [SerializeField] private TMP_Text _adOfferStatusText;
+    [SerializeField] private UnityEngine.UI.Button _adOfferWatchButton;
+    [SerializeField] private GameObject _hintAdBadge;
 
 
     private int levelNum;
@@ -50,6 +54,7 @@ public class GameManager : MonoBehaviour
     private bool canStartClicking;
     private bool tutorialActive;
     private bool isTutorialLevel;
+    private bool adOfferOpen;
 
     private Tween playStartTween;
     private Tween playNextTween;
@@ -76,13 +81,23 @@ public class GameManager : MonoBehaviour
 #endif
         hasGameFinished = false;
         isPaused = false;
+        adOfferOpen = false;
         canMove = false;
         canStartClicking = false;
         hasGameStarted = false;
     }
 
-    private void OnEnable() => LevelProgress.HintsChanged += RefreshHintUI;
-    private void OnDisable() => LevelProgress.HintsChanged -= RefreshHintUI;
+    private void OnEnable()
+    {
+        LevelProgress.HintsChanged += RefreshHintUI;
+        RewardedAdService.StateChanged += RefreshHintUI;
+    }
+
+    private void OnDisable()
+    {
+        LevelProgress.HintsChanged -= RefreshHintUI;
+        RewardedAdService.StateChanged -= RefreshHintUI;
+    }
 
     private void Start()
     {
@@ -114,6 +129,7 @@ public class GameManager : MonoBehaviour
         if (_pausePanel != null) _pausePanel.SetActive(false);
         if (_losePanel != null) _losePanel.SetActive(false);
         if (_winPanel != null) _winPanel.SetActive(false);
+        if (_adOfferPanel != null) _adOfferPanel.SetActive(false);
         if (_pauseButton != null) _pauseButton.SetActive(true);
         if (_tutorialGuide != null) _tutorialGuide.SetVisible(false);
         if (_tutorialHint != null)
@@ -157,7 +173,7 @@ public class GameManager : MonoBehaviour
     {
         if (_tutorialGuide != null)
             _tutorialGuide.SetVisible(tutorialActive && canMove && selectedCell == null
-                                      && !isPaused && !hasGameFinished);
+                                      && !isPaused && !hasGameFinished && !adOfferOpen);
 
         // Ekran / safe area değişince yeniden yerleşim; sürükleme sırasında ertelenir.
         if (selectedCell != null) return;
@@ -247,7 +263,7 @@ public class GameManager : MonoBehaviour
 
     private void Update()
     {
-        if (isPaused || hasGameFinished) return;
+        if (isPaused || hasGameFinished || adOfferOpen) return;
 
         if (!hasGameStarted) return;
 
@@ -425,9 +441,17 @@ public class GameManager : MonoBehaviour
     {
         // canMove false: swap animasyonu calisiyor; selectedCell dolu: surukleme var.
         if (!hasGameStarted || !canStartClicking || !canMove || selectedCell != null
-            || isPaused || hasGameFinished || isTutorialLevel || LevelProgress.HintsLeft <= 0
+            || isPaused || hasGameFinished || isTutorialLevel || adOfferOpen
             || cells == null)
             return;
+
+        if (LevelProgress.HintsLeft <= 0)
+        {
+            var ads = RewardedAdService.Instance;
+            if (ads != null && ads.IsSupported && _adOfferPanel != null)
+                OpenAdOffer();
+            return;
+        }
 
         if (!HintSolver.TryPick(BuildBoardColors(), correctColors, IsLocked, out Vector2Int from, out Vector2Int to))
             return;
@@ -450,19 +474,109 @@ public class GameManager : MonoBehaviour
         RefreshHintUI();
     }
 
+    private void OpenAdOffer()
+    {
+        if (_adOfferPanel == null) return;
+        adOfferOpen = true;
+        _adOfferPanel.SetActive(true);
+        var ads = RewardedAdService.Instance;
+        if (ads != null) ads.EnsureLoaded();
+        RefreshAdOffer();
+    }
+
+    private void RefreshAdOffer()
+    {
+        if (!adOfferOpen) return;
+
+        string status;
+        bool canWatch = false;
+        var ads = RewardedAdService.Instance;
+        if (ads == null || !ads.IsSupported)
+        {
+            status = "ADS ARE NOT AVAILABLE";
+        }
+        else if (ads.RemainingToday <= 0)
+        {
+            status = "NO MORE ADS TODAY";
+        }
+        else if (ads.IsShowing)
+        {
+            status = "LOADING AD...";
+        }
+        else if (!ads.IsReady)
+        {
+            status = "AD NOT READY - TRY AGAIN SOON";
+        }
+        else
+        {
+            status = "WATCH A SHORT AD  (" + ads.RemainingToday + "/" + ads.MaxPerDay + " LEFT TODAY)";
+            canWatch = true;
+        }
+
+        if (_adOfferStatusText != null) _adOfferStatusText.text = status;
+        if (_adOfferWatchButton != null) _adOfferWatchButton.interactable = canWatch;
+    }
+
+    public void ClickedWatchAd()
+    {
+        if (!adOfferOpen) return;
+        var ads = RewardedAdService.Instance;
+        if (ads == null) return;
+
+        bool finished = false;
+        if (!ads.TryShow(rewarded =>
+        {
+            if (finished || this == null) return;
+            finished = true;
+            CloseAdOffer();
+            RefreshHintUI();
+        }))
+        {
+            RefreshAdOffer();
+        }
+    }
+
+    public void ClickedCloseAdOffer()
+    {
+        var ads = RewardedAdService.Instance;
+        if (ads != null && ads.IsShowing) return; // reklam ekrandayken panel kapanmaz; geri cagri kapatir
+        CloseAdOffer();
+    }
+
+    private void CloseAdOffer()
+    {
+        adOfferOpen = false;
+        if (_adOfferPanel != null) _adOfferPanel.SetActive(false);
+        RefreshHintUI();
+    }
+
     private void RefreshHintUI()
     {
         bool show = hasGameStarted && !hasGameFinished && !isTutorialLevel;
         int left = LevelProgress.HintsLeft;
+        var ads = RewardedAdService.Instance;
+        bool adSupported = ads != null && ads.IsSupported && _adOfferPanel != null; // panel bagli degilse eski davranis
+        bool showAdBadge = left <= 0 && adSupported && ads.RemainingToday > 0;
+        bool canClick = left > 0 || adSupported;
+        float alpha = (left > 0 || showAdBadge) ? 1f : 0.45f;
+
         if (_hintButton != null)
         {
             if (_hintButton.gameObject.activeSelf != show) _hintButton.gameObject.SetActive(show);
-            _hintButton.interactable = left > 0;
+            _hintButton.interactable = canClick;
             // Hak bitince ampul ve rozet birlikte soluklaşır.
             var group = _hintButton.GetComponent<CanvasGroup>();
-            if (group != null) group.alpha = left > 0 ? 1f : 0.45f;
+            if (group != null) group.alpha = alpha;
         }
-        if (_hintCountText != null) _hintCountText.text = left.ToString();
+        if (_hintAdBadge != null) _hintAdBadge.SetActive(showAdBadge);
+        if (_hintCountText != null)
+        {
+            bool showCount = !showAdBadge || _hintAdBadge == null;
+            if (_hintCountText.gameObject.activeSelf != showCount)
+                _hintCountText.gameObject.SetActive(showCount);
+            _hintCountText.text = left.ToString();
+        }
+        if (adOfferOpen) RefreshAdOffer();
     }
 
     private Color[,] BuildBoardColors()
@@ -481,6 +595,7 @@ public class GameManager : MonoBehaviour
         if (!IsSolved()) return;
 
         hasGameFinished = true;
+        if (adOfferOpen) CloseAdOffer();
         RefreshHintUI();
         if (isTutorialLevel)
         {
@@ -555,6 +670,7 @@ public class GameManager : MonoBehaviour
     {
         if (isPaused || hasGameFinished) return;
 
+        if (adOfferOpen) CloseAdOffer();
         CancelActiveDrag();
         isPaused = true;
         if (_pausePanel != null) _pausePanel.SetActive(true);
@@ -635,6 +751,14 @@ public class GameManager : MonoBehaviour
     {
         if (isLeaving) return true; // sahne geçişi sürüyor: yeni bir geçiş başlatma
 
+        if (adOfferOpen)
+        {
+            var ads = RewardedAdService.Instance;
+            if (ads != null && ads.IsShowing) return true;
+            CloseAdOffer();
+            return true;
+        }
+
         if (_winPanel != null && _winPanel.activeSelf) { ReturnToMenu(); return true; }
         if (_losePanel != null && _losePanel.activeSelf) { ReturnToMenu(); return true; }
         if (_pausePanel != null && _pausePanel.activeSelf) { Resume(); return true; }
@@ -669,6 +793,7 @@ public class GameManager : MonoBehaviour
     public void GiveUp()
     {
         if (hasGameFinished) return;
+        if (adOfferOpen) CloseAdOffer();
         if (_losePanel != null)
         {
             isPaused = true;
@@ -688,6 +813,7 @@ public class GameManager : MonoBehaviour
 
     private void PrepareToLeave()
     {
+        if (adOfferOpen) CloseAdOffer();
         isLeaving = true;
         isPaused = true;
         DOTween.KillAll();
