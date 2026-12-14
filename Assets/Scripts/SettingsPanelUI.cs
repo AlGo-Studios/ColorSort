@@ -39,6 +39,15 @@ public class SettingsPanelUI : MonoBehaviour
         SoundFeedback.TriggerHaptic();
     }
 
+    /// <summary>Android Geri tuşu: açık reset onayı varsa iptal eder. true = tuş tüketildi.</summary>
+    public bool TryHandleBack()
+    {
+        if (!awaitingResetConfirm) return false;
+        awaitingResetConfirm = false;
+        Refresh();
+        return true;
+    }
+
     public void ClickedResetProgress()
     {
         if (!awaitingResetConfirm)
