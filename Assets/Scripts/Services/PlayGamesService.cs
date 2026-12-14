@@ -61,9 +61,9 @@ public class PlayGamesService : MonoBehaviour
 #if UNITY_ANDROID && !UNITY_EDITOR
         try
         {
-#pragma warning disable CS0618 // ApplicationIdInitialized isaretli eski (obsolete) ama islevsel
+#pragma warning disable CS0612, CS0618 // ApplicationIdInitialized isaretli eski (obsolete) ama islevsel
             bool configured = GameInfo.ApplicationIdInitialized();
-#pragma warning restore CS0618
+#pragma warning restore CS0612, CS0618
             if (!configured)
             {
                 SetStatus(CloudStatus.NotConfigured);
