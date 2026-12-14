@@ -457,8 +457,11 @@ public class GameManager : MonoBehaviour
         {
             if (_hintButton.gameObject.activeSelf != show) _hintButton.gameObject.SetActive(show);
             _hintButton.interactable = left > 0;
+            // Hak bitince ampul ve rozet birlikte soluklaşır.
+            var group = _hintButton.GetComponent<CanvasGroup>();
+            if (group != null) group.alpha = left > 0 ? 1f : 0.45f;
         }
-        if (_hintCountText != null) _hintCountText.text = "HINT · " + left;
+        if (_hintCountText != null) _hintCountText.text = left.ToString();
     }
 
     private Color[,] BuildBoardColors()
