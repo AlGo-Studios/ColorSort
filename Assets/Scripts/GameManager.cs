@@ -75,10 +75,8 @@ public class GameManager : MonoBehaviour
 
     private void Start()
     {
-        levelNum = LevelProgress.CurrentLevel;
-        int totalLevels = TotalLevels;
-        if (levelNum > totalLevels)
-            levelNum = ((levelNum - 1) % totalLevels) + 1; // eski kayıttaki 101 vb. sarılır (LevelList.GetLevel ile aynı kural)
+        LevelProgress.Normalize(TotalLevels); // eski kayıttaki 101 vb. kalıcı düzeltilir
+        levelNum = LevelProgress.WrapLevel(LevelProgress.CurrentLevel, TotalLevels);
         isTutorialLevel = levelNum == 1 && !LevelProgress.IsTutorialDone;
 
         Level listLevel = _levelList != null ? _levelList.GetLevel(levelNum) : null;
@@ -287,18 +285,25 @@ public class GameManager : MonoBehaviour
             }
             else
             {
-                bool found = false;
+                bool found = false, canceled = false;
                 for (int i = 0; i < Input.touchCount; i++)
                 {
                     Touch t = Input.GetTouch(i);
                     if (t.fingerId != activeFingerId) continue;
                     found = true;
                     screenPos = t.position;
-                    if (t.phase == TouchPhase.Ended || t.phase == TouchPhase.Canceled) up = true;
+                    if (t.phase == TouchPhase.Canceled) canceled = true;
+                    else if (t.phase == TouchPhase.Ended) up = true;
                     else held = true;
                     break;
                 }
-                if (!found) up = true; // parmak kayboldu: bırakılmış say
+                // Sistem dokunmayı iptal ettiyse ya da parmak kaybolduysa: hamle sayma, hücreyi yerine bırak.
+                if (canceled || !found)
+                {
+                    CancelActiveDrag();
+                    activeFingerId = -1;
+                    return;
+                }
             }
         }
         else
@@ -312,6 +317,13 @@ public class GameManager : MonoBehaviour
 
         if (down)
         {
+            // Fare bırakması kaçırıldıysa (pencere dışında bırakma) önceki hücre havada kalmasın.
+            if (selectedCell != null)
+            {
+                CancelActiveDrag();
+                return;
+            }
+
             bool overUI = EventSystem.current != null
                 && (touchMode
                     ? EventSystem.current.IsPointerOverGameObject(pendingFinger)
@@ -348,6 +360,10 @@ public class GameManager : MonoBehaviour
         {
             activeFingerId = -1;
             if (selectedCell == null) return;
+
+            // Bırakma karesindeki son konumu uygula (hızlı sürüklemede bir önceki karede kalmasın).
+            Vector3 upWorld = Camera.main.ScreenToWorldPoint(screenPos);
+            selectedCell.SelectedMove((new Vector2(upWorld.x, upWorld.y) - startPos) / _gridParent.localScale.x);
 
             canMove = false;
             Vector2 pos = (Vector2)selectedCell.gameObject.transform.localPosition +
