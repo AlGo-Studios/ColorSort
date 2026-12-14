@@ -27,15 +27,17 @@ public class LevelSelectPanel : MonoBehaviour
     [SerializeField] private Image[] _tabBackgrounds;
     [SerializeField] private TMP_Text[] _tabLabels;
 
-    private readonly List<LevelSelectItem> activeItems = new List<LevelSelectItem>();
+    private readonly List<LevelSelectItem> itemPool = new List<LevelSelectItem>();
+    private int activeItemCount;
     private int selectedSize = 3;
     private bool isLoading;
 
     public void Open()
     {
+        isLoading = false;
         gameObject.SetActive(true);
-        int max = LevelProgress.MaxUnlockedLevel;
-        int defaultSize = GetSizeForLevel(max);
+        int targetLevel = GetTargetLevel();
+        int defaultSize = GetSizeForLevel(targetLevel);
         SelectSize(defaultSize);
     }
 
@@ -77,39 +79,114 @@ public class LevelSelectPanel : MonoBehaviour
         }
     }
 
-    private void RebuildItemsForSize(int size)
+    private int GetTargetLevel()
     {
-        foreach (var item in activeItems)
-            if (item != null) Destroy(item.gameObject);
-        activeItems.Clear();
-
-        if (_levelList == null || _levelList.Levels == null || _itemPrefab == null || _grid == null)
-            return;
+        int total = _levelList != null && _levelList.Levels != null ? _levelList.Levels.Count : 0;
+        int current = LevelProgress.CurrentLevel;
+        if (current >= 1 && (total == 0 || current <= total))
+            return current;
 
         int max = LevelProgress.MaxUnlockedLevel;
-        Color groupColor = GetColorForSize(size);
+        return total > 0 ? Mathf.Clamp(max, 1, total) : Mathf.Max(1, max);
+    }
 
-        for (int i = 0; i < _levelList.Levels.Count; i++)
+    private void RebuildItemsForSize(int size)
+    {
+        int usedCount = 0;
+
+        if (_levelList != null && _levelList.Levels != null && _itemPrefab != null && _grid != null)
         {
-            Level lvl = _levelList.Levels[i];
-            if (lvl == null || lvl.Row != size) continue;
+            int max = LevelProgress.MaxUnlockedLevel;
+            Color groupColor = GetColorForSize(size);
 
-            int num = i + 1;
-            LevelSelectItem item = Instantiate(_itemPrefab, _grid.transform);
-            item.Init(num, lvl, groupColor, OnItemClicked);
-            item.Refresh(max);
-            activeItems.Add(item);
+            for (int i = 0; i < _levelList.Levels.Count; i++)
+            {
+                Level lvl = _levelList.Levels[i];
+                if (lvl == null || lvl.Row != size) continue;
+
+                LevelSelectItem item;
+                if (usedCount < itemPool.Count && itemPool[usedCount] != null)
+                {
+                    item = itemPool[usedCount];
+                    item.gameObject.SetActive(true);
+                }
+                else
+                {
+                    item = Instantiate(_itemPrefab, _grid.transform);
+                    if (usedCount < itemPool.Count)
+                        itemPool[usedCount] = item;
+                    else
+                        itemPool.Add(item);
+                }
+
+                int num = i + 1;
+                item.Init(num, lvl, groupColor, OnItemClicked);
+                item.Refresh(max);
+                usedCount++;
+            }
         }
+
+        for (int i = usedCount; i < itemPool.Count; i++)
+        {
+            if (itemPool[i] != null)
+                itemPool[i].gameObject.SetActive(false);
+        }
+
+        activeItemCount = usedCount;
     }
 
     private void ScrollToTopOrCurrent()
     {
         if (_scrollRect == null || _grid == null) return;
-        var contentRt = _grid.GetComponent<RectTransform>();
+        RectTransform contentRt = _scrollRect.content != null
+            ? _scrollRect.content
+            : _grid.GetComponent<RectTransform>();
+        if (contentRt == null) return;
+
         LayoutRebuilder.ForceRebuildLayoutImmediate(contentRt);
         Canvas.ForceUpdateCanvases();
         _scrollRect.StopMovement();
-        _scrollRect.verticalNormalizedPosition = 1f;
+
+        int targetLevel = GetTargetLevel();
+        LevelSelectItem targetItem = null;
+        for (int i = 0; i < activeItemCount && i < itemPool.Count; i++)
+        {
+            if (itemPool[i] != null && itemPool[i].LevelNumber == targetLevel)
+            {
+                targetItem = itemPool[i];
+                break;
+            }
+        }
+
+        if (targetItem == null)
+        {
+            _scrollRect.verticalNormalizedPosition = 1f;
+            return;
+        }
+
+        RectTransform viewportRt = _scrollRect.viewport != null
+            ? _scrollRect.viewport
+            : _scrollRect.GetComponent<RectTransform>();
+        float contentHeight = contentRt.rect.height;
+        float viewportHeight = viewportRt != null ? viewportRt.rect.height : 0f;
+        float scrollableHeight = contentHeight - viewportHeight;
+        if (scrollableHeight <= 0.01f)
+        {
+            _scrollRect.verticalNormalizedPosition = 1f;
+            return;
+        }
+
+        RectTransform targetRt = targetItem.GetComponent<RectTransform>();
+        if (targetRt == null)
+        {
+            _scrollRect.verticalNormalizedPosition = 1f;
+            return;
+        }
+
+        Bounds itemBounds = RectTransformUtility.CalculateRelativeRectTransformBounds(contentRt, targetRt);
+        float distFromTop = contentRt.rect.yMax - itemBounds.center.y;
+        float desiredScrollFromTop = Mathf.Clamp(distFromTop - viewportHeight * 0.5f, 0f, scrollableHeight);
+        _scrollRect.verticalNormalizedPosition = Mathf.Clamp01(1f - desiredScrollFromTop / scrollableHeight);
     }
 
     private void OnItemClicked(int level)

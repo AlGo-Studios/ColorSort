@@ -26,7 +26,9 @@ public class LevelSelectItem : MonoBehaviour
     private int level;
     private Color accentColor;
 
-    /// <summary>Instantiate sonrası yalnızca bir kez çağrılır.</summary>
+    public int LevelNumber => level;
+
+    /// <summary>Kartı verilen level verisiyle kurar; havuzdan yeniden kullanım için güvenlidir.</summary>
     public void Init(int levelNum, Level levelData, Color groupAccent, Action<int> onClicked)
     {
         level = levelNum;
@@ -41,7 +43,12 @@ public class LevelSelectItem : MonoBehaviour
 
         if (_currentDot != null) _currentDot.color = groupAccent;
 
-        if (_button != null) _button.onClick.AddListener(() => onClicked(level));
+        if (_button != null)
+        {
+            _button.onClick.RemoveAllListeners();
+            if (onClicked != null)
+                _button.onClick.AddListener(() => onClicked(level));
+        }
     }
 
     public void Refresh(int maxUnlocked)
@@ -49,12 +56,12 @@ public class LevelSelectItem : MonoBehaviour
         bool unlocked = level <= maxUnlocked;
         int best = unlocked ? LevelProgress.GetBestMoves(level) : 0;
         bool completed = unlocked && best > 0;
-        bool isCurrent = unlocked && !completed;
+        bool isCurrent = unlocked && level == LevelProgress.CurrentLevel;
 
         if (_button != null) _button.interactable = unlocked;
 
         if (_background != null)
-            _background.color = !unlocked ? LockedBg : (completed ? CompletedBg : CurrentBg);
+            _background.color = !unlocked ? LockedBg : (isCurrent ? CurrentBg : CompletedBg);
 
         if (_accentBar != null)
         {
@@ -64,7 +71,7 @@ public class LevelSelectItem : MonoBehaviour
         }
 
         if (_numberText != null)
-            _numberText.color = !unlocked ? LockedText : (completed ? InkText : PaperText);
+            _numberText.color = !unlocked ? LockedText : (isCurrent ? PaperText : InkText);
 
         if (_swatchGroup != null)
             _swatchGroup.SetActive(completed);

@@ -17,6 +17,7 @@ public class MainMenuController : MonoBehaviour
     [SerializeField] private RectTransform _logoTileB;
 
     private Sequence logoSeq;
+    private bool isLoading;
 
     private void Awake()
     {
@@ -27,6 +28,7 @@ public class MainMenuController : MonoBehaviour
 
     private void Start()
     {
+        isLoading = false;
         RefreshUI();
 
         if (_levelSelectButton != null)
@@ -45,14 +47,16 @@ public class MainMenuController : MonoBehaviour
     public void RefreshUI()
     {
         int max = LevelProgress.MaxUnlockedLevel;
+        int total = _levelList != null && _levelList.Levels != null && _levelList.Levels.Count > 0
+            ? _levelList.Levels.Count
+            : 100;
+        int displayLevel = Mathf.Min(max, total);
+
         if (_playButtonText != null)
-            _playButtonText.text = max > 1 ? $"CONTINUE · {max}" : "PLAY";
+            _playButtonText.text = max > 1 ? $"CONTINUE · {displayLevel}" : "PLAY";
 
         if (_levelsCountText != null)
-        {
-            int total = _levelList != null && _levelList.Levels != null ? _levelList.Levels.Count : 100;
-            _levelsCountText.text = $"{Mathf.Min(max, total)} / {total}";
-        }
+            _levelsCountText.text = $"{displayLevel} / {total}";
     }
 
     private void StartLogoMotion()
@@ -75,6 +79,8 @@ public class MainMenuController : MonoBehaviour
 
     public void ClickedPlay()
     {
+        if (isLoading) return;
+        isLoading = true;
         LevelProgress.SelectLevel(LevelProgress.MaxUnlockedLevel);
         SceneLoader.LoadGameplay();
     }
@@ -88,12 +94,14 @@ public class MainMenuController : MonoBehaviour
 
     public void ClickedSettings()
     {
+        if (_levelSelectPanel != null) _levelSelectPanel.Close();
         if (_helpPanel != null) _helpPanel.SetActive(false);
         if (_settingsPanel != null) _settingsPanel.SetActive(!_settingsPanel.activeSelf);
     }
 
     public void ClickedHelp()
     {
+        if (_levelSelectPanel != null) _levelSelectPanel.Close();
         if (_settingsPanel != null) _settingsPanel.SetActive(false);
         if (_helpPanel != null) _helpPanel.SetActive(!_helpPanel.activeSelf);
     }
