@@ -23,9 +23,32 @@ public class Cell : MonoBehaviour
     private Tween startMoveAnimation;
     private Tween selectedMoveAnimation;
     private Tween moveAnimation;
+    private Tween hintColorTween;
+    private Tween hintDotTween;
+
+    private Vector3 _lockDotBaseScale;
+    private bool _lockDotBaseScaleCached;
 
     private const int FRONT = 1;
     private const int BACK = 0;
+    private const float HintLockDotScaleMultiplier = 1.35f;
+    private const float HintDotPopDuration = 0.25f;
+    private const float HintHighlightWhiteBlend = 0.35f;
+    private const float HintHighlightHalfDuration = 0.2f;
+
+    private void Awake()
+    {
+        CacheLockDotBaseScale();
+    }
+
+    private void CacheLockDotBaseScale()
+    {
+        if (!_lockDotBaseScaleCached && _lockDotRenderer != null)
+        {
+            _lockDotBaseScale = _lockDotRenderer.transform.localScale;
+            _lockDotBaseScaleCached = true;
+        }
+    }
 
     public void Init(Color color, int x, int y, bool isLocked = false)
     {
@@ -135,5 +158,61 @@ public class Cell : MonoBehaviour
             _bgSprite.sortingOrder = BACK;
         };
         moveAnimation.Play();
+    }
+
+    public void SetHintLocked()
+    {
+        if (_lockDotRenderer == null)
+        {
+            return;
+        }
+
+        CacheLockDotBaseScale();
+
+        float luminance = 0.2126f * Color.r + 0.7152f * Color.g + 0.0722f * Color.b;
+        _lockDotRenderer.color = luminance > 0.55f
+            ? new UnityEngine.Color(0.004f, 0.086f, 0.118f, 1f)
+            : new UnityEngine.Color(1f, 1f, 1f, 1f);
+
+        _lockDotRenderer.gameObject.SetActive(true);
+
+        Vector3 targetScale = new Vector3(
+            _lockDotBaseScale.x * HintLockDotScaleMultiplier,
+            _lockDotBaseScale.y * HintLockDotScaleMultiplier,
+            _lockDotBaseScale.z);
+
+        hintDotTween?.Kill();
+        _lockDotRenderer.transform.localScale = Vector3.zero;
+        hintDotTween = _lockDotRenderer.transform.DOScale(targetScale, HintDotPopDuration)
+            .SetEase(Ease.OutBack)
+            .SetLink(gameObject);
+        hintDotTween.Play();
+    }
+
+    public void PlayHintHighlight()
+    {
+        if (_bgSprite == null)
+        {
+            return;
+        }
+
+        hintColorTween?.Kill();
+        _bgSprite.color = Color;
+
+        UnityEngine.Color highlightColor = UnityEngine.Color.Lerp(Color, UnityEngine.Color.white, HintHighlightWhiteBlend);
+        highlightColor.a = Color.a;
+
+        hintColorTween = _bgSprite.DOColor(highlightColor, HintHighlightHalfDuration)
+            .SetEase(Ease.InOutSine)
+            .SetLoops(2, LoopType.Yoyo)
+            .SetLink(gameObject)
+            .OnComplete(() =>
+            {
+                if (_bgSprite != null)
+                {
+                    _bgSprite.color = Color;
+                }
+            });
+        hintColorTween.Play();
     }
 }
