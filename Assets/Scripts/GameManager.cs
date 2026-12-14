@@ -448,7 +448,7 @@ public class GameManager : MonoBehaviour
         if (LevelProgress.HintsLeft <= 0)
         {
             var ads = RewardedAdService.Instance;
-            if (ads != null && ads.IsSupported)
+            if (ads != null && ads.IsSupported && _adOfferPanel != null)
                 OpenAdOffer();
             return;
         }
@@ -538,6 +538,8 @@ public class GameManager : MonoBehaviour
 
     public void ClickedCloseAdOffer()
     {
+        var ads = RewardedAdService.Instance;
+        if (ads != null && ads.IsShowing) return; // reklam ekrandayken panel kapanmaz; geri cagri kapatir
         CloseAdOffer();
     }
 
@@ -553,7 +555,7 @@ public class GameManager : MonoBehaviour
         bool show = hasGameStarted && !hasGameFinished && !isTutorialLevel;
         int left = LevelProgress.HintsLeft;
         var ads = RewardedAdService.Instance;
-        bool adSupported = ads != null && ads.IsSupported;
+        bool adSupported = ads != null && ads.IsSupported && _adOfferPanel != null; // panel bagli degilse eski davranis
         bool showAdBadge = left <= 0 && adSupported && ads.RemainingToday > 0;
         bool canClick = left > 0 || adSupported;
         float alpha = (left > 0 || showAdBadge) ? 1f : 0.45f;
