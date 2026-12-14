@@ -19,6 +19,11 @@ public class MainMenuController : MonoBehaviour
     private Sequence logoSeq;
     private bool isLoading;
 
+    private int TotalLevels =>
+        _levelList != null && _levelList.Levels != null && _levelList.Levels.Count > 0
+            ? _levelList.Levels.Count
+            : LevelProgress.DefaultTotalLevels;
+
     private void Awake()
     {
 #if UNITY_ANDROID || UNITY_IOS
@@ -29,6 +34,7 @@ public class MainMenuController : MonoBehaviour
     private void Start()
     {
         isLoading = false;
+        LevelProgress.Normalize(TotalLevels); // eski kayıttaki 101 vb. kalıcı düzeltilir
         RefreshUI();
 
         if (_levelSelectButton != null)
@@ -47,16 +53,13 @@ public class MainMenuController : MonoBehaviour
     public void RefreshUI()
     {
         int max = LevelProgress.MaxUnlockedLevel;
-        int total = _levelList != null && _levelList.Levels != null && _levelList.Levels.Count > 0
-            ? _levelList.Levels.Count
-            : 100;
-        int displayLevel = Mathf.Min(max, total);
+        int total = TotalLevels;
 
         if (_playButtonText != null)
-            _playButtonText.text = max > 1 ? $"CONTINUE · {displayLevel}" : "PLAY";
+            _playButtonText.text = max > 1 ? $"CONTINUE · {LevelProgress.GetContinueLevel(total)}" : "PLAY";
 
         if (_levelsCountText != null)
-            _levelsCountText.text = $"{displayLevel} / {total}";
+            _levelsCountText.text = $"{Mathf.Min(max, total)} / {total}";
     }
 
     private void StartLogoMotion()
@@ -81,7 +84,7 @@ public class MainMenuController : MonoBehaviour
     {
         if (isLoading) return;
         isLoading = true;
-        LevelProgress.SelectLevel(LevelProgress.MaxUnlockedLevel);
+        LevelProgress.SelectLevel(LevelProgress.GetContinueLevel(TotalLevels));
         SceneLoader.LoadGameplay();
     }
 

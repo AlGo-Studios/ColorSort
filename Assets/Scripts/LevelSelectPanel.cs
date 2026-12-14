@@ -81,13 +81,11 @@ public class LevelSelectPanel : MonoBehaviour
 
     private int GetTargetLevel()
     {
-        int total = _levelList != null && _levelList.Levels != null ? _levelList.Levels.Count : 0;
-        int current = LevelProgress.CurrentLevel;
-        if (current >= 1 && (total == 0 || current <= total))
-            return current;
-
-        int max = LevelProgress.MaxUnlockedLevel;
-        return total > 0 ? Mathf.Clamp(max, 1, total) : Mathf.Max(1, max);
+        // Ana menü CONTINUE ile aynı kaynak: en yüksek açık level (sarma sonrası CurrentLevel).
+        int total = _levelList != null && _levelList.Levels != null && _levelList.Levels.Count > 0
+            ? _levelList.Levels.Count
+            : LevelProgress.DefaultTotalLevels;
+        return LevelProgress.GetContinueLevel(total);
     }
 
     private void RebuildItemsForSize(int size)
@@ -97,6 +95,7 @@ public class LevelSelectPanel : MonoBehaviour
         if (_levelList != null && _levelList.Levels != null && _itemPrefab != null && _grid != null)
         {
             int max = LevelProgress.MaxUnlockedLevel;
+            int targetLevel = GetTargetLevel();
             Color groupColor = GetColorForSize(size);
 
             for (int i = 0; i < _levelList.Levels.Count; i++)
@@ -121,7 +120,7 @@ public class LevelSelectPanel : MonoBehaviour
 
                 int num = i + 1;
                 item.Init(num, lvl, groupColor, OnItemClicked);
-                item.Refresh(max);
+                item.Refresh(max, targetLevel);
                 usedCount++;
             }
         }

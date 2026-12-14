@@ -51,12 +51,16 @@ public class LevelSelectItem : MonoBehaviour
         }
     }
 
-    public void Refresh(int maxUnlocked)
+    public void Refresh(int maxUnlocked) =>
+        Refresh(maxUnlocked, LevelProgress.GetContinueLevel(LevelProgress.DefaultTotalLevels));
+
+    /// <summary>targetLevel: koyu "aktif" stilde gösterilecek level (ana menü CONTINUE hedefi).</summary>
+    public void Refresh(int maxUnlocked, int targetLevel)
     {
         bool unlocked = level <= maxUnlocked;
         int best = unlocked ? LevelProgress.GetBestMoves(level) : 0;
         bool completed = unlocked && best > 0;
-        bool isCurrent = unlocked && level == LevelProgress.CurrentLevel;
+        bool isCurrent = unlocked && level == targetLevel;
 
         if (_button != null) _button.interactable = unlocked;
 
@@ -85,7 +89,7 @@ public class LevelSelectItem : MonoBehaviour
             if (completed)
             {
                 _bestText.text = best.ToString();
-                _bestText.color = StoneText;
+                _bestText.color = isCurrent ? PaperText : StoneText; // koyu zeminde okunur kalsın
             }
         }
     }
