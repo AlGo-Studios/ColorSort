@@ -110,4 +110,37 @@ public class MainMenuController : MonoBehaviour
     }
 
     public void ClickedQuit() => Application.Quit();
+
+    /// <summary>Android Geri tuşu. true = tuş tüketildi.</summary>
+    public bool TryHandleBack()
+    {
+        if (isLoading) return true; // sahne yükleniyor: yut
+
+        if (_settingsPanel != null && _settingsPanel.activeSelf)
+        {
+            var settingsUI = _settingsPanel.GetComponent<SettingsPanelUI>();
+            if (settingsUI == null || !settingsUI.TryHandleBack())
+                _settingsPanel.SetActive(false);
+            return true;
+        }
+
+        if (_helpPanel != null && _helpPanel.activeSelf)
+        {
+            _helpPanel.SetActive(false);
+            return true;
+        }
+
+        if (_levelSelectPanel != null && _levelSelectPanel.IsOpen)
+        {
+            _levelSelectPanel.Close();
+            return true;
+        }
+
+        if (Application.platform == RuntimePlatform.Android)
+        {
+            Application.Quit();
+            return true;
+        }
+        return false;
+    }
 }

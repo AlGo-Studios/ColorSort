@@ -632,6 +632,27 @@ public class GameManager : MonoBehaviour
         }
     }
 
+    /// <summary>Android Geri tuşu. true = tuş tüketildi.</summary>
+    public bool TryHandleBack()
+    {
+        if (_winPanel != null && _winPanel.activeSelf) { ReturnToMenu(); return true; }
+        if (_losePanel != null && _losePanel.activeSelf) { ReturnToMenu(); return true; }
+        if (_pausePanel != null && _pausePanel.activeSelf) { Resume(); return true; }
+
+        // Biten oyun (panelsiz) veya sahneden ayrılma / başka duraklama: yut.
+        if (hasGameFinished) { ReturnToMenu(); return true; }
+        if (isPaused) return true;
+
+        // Oyun başlamadan önceki önizleme.
+        if (!hasGameStarted) { ReturnToMenu(); return true; }
+
+        // Başlangıç / takas / ipucu animasyonu sürüyor: yut. Aktif sürükleme (canMove && selectedCell) Pause içinde iptal edilir.
+        if (!canStartClicking || !canMove && selectedCell != null) return true;
+
+        Pause();
+        return true;
+    }
+
     public void Resume()
     {
         isPaused = false;

@@ -41,6 +41,8 @@ public class LevelSelectPanel : MonoBehaviour
         SelectSize(defaultSize);
     }
 
+    public bool IsOpen => gameObject.activeSelf;
+
     public void Close() => gameObject.SetActive(false);
 
     public void SelectSize(int size)
