@@ -1,6 +1,7 @@
 using DG.Tweening;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 
 public class GameManager : MonoBehaviour
 {
@@ -54,6 +55,8 @@ public class GameManager : MonoBehaviour
     private Cell selectedCell;
     private Cell movedCell;
     private Vector2 startPos;
+    private int activeFingerId = -1; // -1: fare yolu / aktif parmak yok
+    private Vector2 lastPointerScreenPos;
 
     private Rect lastSafeArea;
     private Vector2Int lastScreenSize;
@@ -72,7 +75,8 @@ public class GameManager : MonoBehaviour
 
     private void Start()
     {
-        levelNum = LevelProgress.CurrentLevel;
+        LevelProgress.Normalize(TotalLevels); // eski kayıttaki 101 vb. kalıcı düzeltilir
+        levelNum = LevelProgress.WrapLevel(LevelProgress.CurrentLevel, TotalLevels);
         isTutorialLevel = levelNum == 1 && !LevelProgress.IsTutorialDone;
 
         Level listLevel = _levelList != null ? _levelList.GetLevel(levelNum) : null;
@@ -164,8 +168,7 @@ public class GameManager : MonoBehaviour
                 Color currentColor = Level.GradientColor(_currentlevelData, x, y);
                 correctColors[x, y] = currentColor;
                 cells[x, y] = Instantiate(_cellPrefab, _gridParent);
-                bool isLocked = _currentlevelData.LockedCells != null
-                    && _currentlevelData.LockedCells.Contains(new Vector2Int(x, y));
+                bool isLocked = IsLocked(x, y);
                 cells[x, y].Init(currentColor, y, x, isLocked);
             }
         }
@@ -198,7 +201,7 @@ public class GameManager : MonoBehaviour
             {
                 for (int j = 0; j < Cols; j++)
                 {
-                    if (_currentlevelData.LockedCells.Contains(new Vector2Int(i, j)))
+                    if (IsLocked(i, j))
                     {
                         continue;
                     }
@@ -208,7 +211,7 @@ public class GameManager : MonoBehaviour
                     {
                         swapX = Random.Range(0, Rows);
                         swapY = Random.Range(0, Cols);
-                    } while (_currentlevelData.LockedCells.Contains(new Vector2Int(swapX, swapY)));
+                    } while (IsLocked(swapX, swapY));
                     SwapCells(i, j, swapX, swapY);
                 }
             }
@@ -261,38 +264,106 @@ public class GameManager : MonoBehaviour
             return;
         }
 
-        if (Input.GetMouseButtonDown(0))
+        // Girdi: dokunma varsa tek aktif parmak, yoksa fare (editor/masaüstü/WebGL).
+        bool down = false, held = false, up = false;
+        Vector2 screenPos = lastPointerScreenPos;
+        int pendingFinger = -1;
+        bool touchMode = selectedCell != null ? activeFingerId != -1 : Input.touchCount > 0;
+        if (touchMode)
         {
-            Vector3 mousePos = Camera.main.ScreenToWorldPoint(Input.mousePosition);
+            if (selectedCell == null)
+            {
+                for (int i = 0; i < Input.touchCount; i++)
+                {
+                    Touch t = Input.GetTouch(i);
+                    if (t.phase != TouchPhase.Began) continue;
+                    down = true;
+                    screenPos = t.position;
+                    pendingFinger = t.fingerId;
+                    break;
+                }
+            }
+            else
+            {
+                bool found = false, canceled = false;
+                for (int i = 0; i < Input.touchCount; i++)
+                {
+                    Touch t = Input.GetTouch(i);
+                    if (t.fingerId != activeFingerId) continue;
+                    found = true;
+                    screenPos = t.position;
+                    if (t.phase == TouchPhase.Canceled) canceled = true;
+                    else if (t.phase == TouchPhase.Ended) up = true;
+                    else held = true;
+                    break;
+                }
+                // Sistem dokunmayı iptal ettiyse ya da parmak kaybolduysa: hamle sayma, hücreyi yerine bırak.
+                if (canceled || !found)
+                {
+                    CancelActiveDrag();
+                    activeFingerId = -1;
+                    return;
+                }
+            }
+        }
+        else
+        {
+            screenPos = Input.mousePosition;
+            down = Input.GetMouseButtonDown(0);
+            held = Input.GetMouseButton(0);
+            up = Input.GetMouseButtonUp(0);
+        }
+        lastPointerScreenPos = screenPos;
+
+        if (down)
+        {
+            // Fare bırakması kaçırıldıysa (pencere dışında bırakma) önceki hücre havada kalmasın.
+            if (selectedCell != null)
+            {
+                CancelActiveDrag();
+                return;
+            }
+
+            bool overUI = EventSystem.current != null
+                && (touchMode
+                    ? EventSystem.current.IsPointerOverGameObject(pendingFinger)
+                    : EventSystem.current.IsPointerOverGameObject());
+            if (overUI) return;
+
+            Vector3 mousePos = Camera.main.ScreenToWorldPoint(screenPos);
             Vector2 mousePos2D = new Vector2(mousePos.x, mousePos.y);
             RaycastHit2D hit = Physics2D.Raycast(mousePos2D, Vector2.zero);
             if (hit && hit.collider.TryGetComponent(out selectedCell))
             {
-                if (_currentlevelData.LockedCells.Contains(
-                    new Vector2Int(selectedCell.Position.y, selectedCell.Position.x)
-                    ))
+                if (IsLocked(selectedCell.Position.y, selectedCell.Position.x))
                 {
                     selectedCell = null;
                     return;
                 }
+                if (touchMode) activeFingerId = pendingFinger;
                 startPos = mousePos2D;
                 selectedCell.SelectedMoveStart();
                 SoundFeedback.PlayPickup();
             }
         }
-        else if (Input.GetMouseButton(0))
+        else if (held)
         {
             if (selectedCell == null) return;
-            Vector3 mousePos = Camera.main.ScreenToWorldPoint(Input.mousePosition);
+            Vector3 mousePos = Camera.main.ScreenToWorldPoint(screenPos);
             Vector2 mousePos2D = new Vector2(mousePos.x, mousePos.y);
             Vector2 offset = mousePos2D - startPos;
             // Offset dünya biriminde; hücre GridParent'ın local uzayında hareket eder.
             selectedCell.SelectedMove(offset / _gridParent.localScale.x);
         }
 
-        if (Input.GetMouseButtonUp(0))
+        if (up)
         {
+            activeFingerId = -1;
             if (selectedCell == null) return;
+
+            // Bırakma karesindeki son konumu uygula (hızlı sürüklemede bir önceki karede kalmasın).
+            Vector3 upWorld = Camera.main.ScreenToWorldPoint(screenPos);
+            selectedCell.SelectedMove((new Vector2(upWorld.x, upWorld.y) - startPos) / _gridParent.localScale.x);
 
             canMove = false;
             Vector2 pos = (Vector2)selectedCell.gameObject.transform.localPosition +
@@ -300,7 +371,7 @@ public class GameManager : MonoBehaviour
             int row = Mathf.Clamp((int)pos.y, 0, Rows - 1);
             int col = Mathf.Clamp((int)pos.x, 0, Cols - 1);
             movedCell = cells[row, col];
-            if (_currentlevelData.LockedCells.Contains(new Vector2Int(row, col))
+            if (IsLocked(row, col)
                 || movedCell == selectedCell)
             {
                 selectedCell.SelectedMoveEnd();
@@ -362,7 +433,7 @@ public class GameManager : MonoBehaviour
             }
             PlayerPrefs.SetInt("Best" + levelNum.ToString(), bestNum);
             _bestText.text = bestNum.ToString();
-            LevelProgress.CompleteLevel(levelNum);
+            LevelProgress.CompleteLevel(levelNum, TotalLevels);
         }
 
         if (_pauseButton != null) _pauseButton.SetActive(false);
@@ -469,11 +540,31 @@ public class GameManager : MonoBehaviour
         }
     }
 
+    private bool IsLocked(int x, int y) =>
+        _currentlevelData != null && _currentlevelData.LockedCells != null
+        && _currentlevelData.LockedCells.Contains(new Vector2Int(x, y));
+
+    private int TotalLevels =>
+        _levelList != null && _levelList.Levels != null && _levelList.Levels.Count > 0
+            ? _levelList.Levels.Count
+            : LevelProgress.DefaultTotalLevels;
+
+    private void OnApplicationPause(bool paused)
+    {
+        if (paused) CancelActiveDrag();
+    }
+
+    private void OnApplicationFocus(bool focus)
+    {
+        if (!focus) CancelActiveDrag();
+    }
+
     private void CancelActiveDrag()
     {
-        // Sürükleme ortasında panel açılırsa hücreyi hamle saymadan yerine bırak.
+        // Sürükleme ortasında panel açılırsa / uygulama arka plana giderse hücreyi hamle saymadan yerine bırak.
         if (canMove && selectedCell != null)
         {
+            activeFingerId = -1;
             movedCell = selectedCell;
             canMove = false;
             selectedCell.SelectedMoveEnd();

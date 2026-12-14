@@ -46,7 +46,8 @@ public class Cell : MonoBehaviour
         transform.localPosition = new Vector3(x, y, 0);
         transform.localScale = Vector3.zero;
         float delay = (x + y) * _startScaleDelay;
-        startAnimation = transform.DOScale(1f, _startScaleTime);
+        startAnimation?.Kill(); // complete=false: onComplete tetiklenmez
+        startAnimation = transform.DOScale(1f, _startScaleTime).SetLink(gameObject);
         startAnimation.SetEase(Ease.OutExpo);
         startAnimation.SetDelay(0.5f + delay);
         startAnimation.Play();
@@ -56,7 +57,8 @@ public class Cell : MonoBehaviour
     {
         transform.localScale = Vector3.one;
         float delay = (Position.x + Position.y) * _startScaleDelay;
-        startAnimation = transform.DOScale(0.5f, _startScaleTime);
+        startAnimation?.Kill();
+        startAnimation = transform.DOScale(0.5f, _startScaleTime).SetLink(gameObject);
         startAnimation.SetLoops(2, LoopType.Yoyo);
         startAnimation.SetEase(Ease.InOutExpo);
         startAnimation.SetDelay(0.5f + delay);
@@ -65,8 +67,9 @@ public class Cell : MonoBehaviour
 
     public void AnimateStartPosition()
     {
+        startMoveAnimation?.Kill();
         startMoveAnimation = transform.DOLocalMove(
-            new Vector3(Position.x, Position.y, 0), _startMoveAnimationTime);
+            new Vector3(Position.x, Position.y, 0), _startMoveAnimationTime).SetLink(gameObject);
         startMoveAnimation.SetEase(Ease.InSine);
         startMoveAnimation.Play();
     }
@@ -106,10 +109,11 @@ public class Cell : MonoBehaviour
 
     public void SelectedMoveEnd()
     {
+        selectedMoveAnimation?.Kill();
         selectedMoveAnimation = transform.DOLocalMove(
             new Vector3(Position.x, Position.y, 0f),
             _selectedMoveAnimationTime
-            );
+            ).SetLink(gameObject);
         selectedMoveAnimation.onComplete = () =>
         {
             _bgSprite.sortingOrder = BACK;
@@ -121,10 +125,11 @@ public class Cell : MonoBehaviour
     public void MoveEnd()
     {
         _bgSprite.sortingOrder = FRONT;
+        moveAnimation?.Kill();
         moveAnimation = transform.DOLocalMove(
             new Vector3(Position.x, Position.y, 0f),
             _moveAnimationTime
-            );
+            ).SetLink(gameObject);
         moveAnimation.onComplete = () =>
         {
             _bgSprite.sortingOrder = BACK;
