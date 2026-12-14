@@ -68,10 +68,11 @@ public static class HintSelfTest
         Check("2 5x5 identity çözülmüş", BoardSymmetry.IsSolvedAny(Copy(correct), correct, isLocked), "");
         Check("2 5x5 AntiTranspose çözülmüş",
             BoardSymmetry.IsSolvedAny(Apply(BoardSym.AntiTranspose, correct), correct, isLocked), "");
+        // Oyunda level kilitleri hiç hareket etmez: kilitli hücreler kendi rengini korur (ApplyKeepingLocks).
         Check("2 5x5 Transpose çözülmemiş",
-            !BoardSymmetry.IsSolvedAny(Apply(BoardSym.Transpose, correct), correct, isLocked), "");
+            !BoardSymmetry.IsSolvedAny(ApplyKeepingLocks(BoardSym.Transpose, correct, isLocked), correct, isLocked), "");
         Check("2 5x5 Rot180 çözülmemiş",
-            !BoardSymmetry.IsSolvedAny(Apply(BoardSym.Rot180, correct), correct, isLocked), "");
+            !BoardSymmetry.IsSolvedAny(ApplyKeepingLocks(BoardSym.Rot180, correct, isLocked), correct, isLocked), "");
     }
 
     private static void Test5x5ExtraLock()
@@ -86,7 +87,7 @@ public static class HintSelfTest
         Check("3 5x5 ek kilitle AntiTranspose düşer", !valid.Contains(BoardSym.AntiTranspose) && valid[0] == BoardSym.Identity,
             "bulunan " + string.Join(",", valid));
         Check("3 5x5 ek kilitle anti-transpoze tahta çözülmemiş",
-            !BoardSymmetry.IsSolvedAny(Apply(BoardSym.AntiTranspose, correct), correct, isLocked), "");
+            !BoardSymmetry.IsSolvedAny(ApplyKeepingLocks(BoardSym.AntiTranspose, correct, isLocked), correct, isLocked), "");
     }
 
     private static void TestRectangular()
@@ -223,6 +224,16 @@ public static class HintSelfTest
     }
 
     /// <summary>s yönelimindeki çözüm tahtası: board[r, c] = correct[Map(s, r, c)].</summary>
+    /// <summary>Simetriyi uygular ama kilitli hücreleri kendi (Identity) renginde bırakır: oyunda erişilebilen durum.</summary>
+    private static Color[,] ApplyKeepingLocks(BoardSym s, Color[,] correct, Func<int, int, bool> isLocked)
+    {
+        var board = Apply(s, correct);
+        for (int r = 0; r < board.GetLength(0); r++)
+            for (int c = 0; c < board.GetLength(1); c++)
+                if (isLocked(r, c)) board[r, c] = correct[r, c];
+        return board;
+    }
+
     private static Color[,] Apply(BoardSym s, Color[,] correct)
     {
         int rows = correct.GetLength(0), cols = correct.GetLength(1);
