@@ -8,33 +8,67 @@ Son güncelleme: 14 Aralık 2026 · Ayrıntılı teknik kaynak: `Docs/LevelGener
 - Platformlar: **Android, iOS, Web**. Dikey (Portrait) ekran.
 - Kod: `GameManager.cs`, `Cell.cs`, `Level.cs` (ScriptableObject), `LevelList.cs`, `SafeArea.cs`, `Oklab.cs`, `Scripts/Generator/`.
 
-## ▶ Buradan devam (Gerçek Cihaz Testi & Mağaza Hazırlığı)
-- **İkinci paralel dalga (14.12.2026): 5×5 iki çapraz köşe kilidi + ipucu sistemi merge edildi; manuel test bekliyor.** Unity MCP ile yapılanlar: editör derlemesi temiz; Android, iOS ve WebGL player script'leri derlendi; `HintSelfTest` hepsi PASS; `GeneratorSelfTest` hata 0; L21–45 yeniden üretildi (yalnızca `LockedCells` ve `Difficulty` değişti, GUID korundu).
-- **Dalga 2 manuel test listesi:**
-  - [ ] **İpucu:** L21+ bir level'da `HINT · 5` görünmeli (öğreticide görünmemeli); basınca hücre hedefe otomatik gider, kilit noktası belirir, hamle sayısı artmaz, sayaç 4'e düşer; ipucu hücresi bir daha sürüklenemez.
-  - [ ] **Son iki yanlış hücrede ipucu** kazanma ekranını açmalı; Best en az 1 yazılmalı.
-  - [ ] **REPLAY / yeniden başlatma:** ipucu kilitleri kalkmalı, harcanan hak geri gelmemeli. Hak 0'da tuş pasif olmalı (`Tools/ColorSort/Give 5 Hints` ile doldurulur). `RESET PROGRESS` hakkı 5'e döndürmeli.
-  - [ ] **5×5 simetri:** L21'de tahtayı sol üst–sağ alt köşegenine göre ayna çözümüyle bitirince de kazanma tetiklenmeli.
-  - [ ] **Çizim sırası:** sürüklenen hücre başka bir hücrenin kilit noktasının üstünden geçmeli (nokta hücrenin üstünde görünmemeli).
-- **İlk paralel dalga (14.12.2026) merge edildi; manuel test bekliyor.** Unity MCP ile yapılanlar: editör derlemesi temiz; Android, iOS ve WebGL için player script'leri derlendi; `HapticBridge.mm` yalnızca iOS'a atandı; ilerleme mantığı 6 senaryoda doğrulandı; menü ve level seçme ekranı Play modunda doğrulandı. Unity arka planda olduğu için oyun sahnesi çalıştırılamadı.
-- **Manuel test listesi:**
-  - [ ] **Oyun sahnesi (editörde, Unity odaktayken):** bir level oyna. Sürükle-bırak, takas, hamle sayısı, kazanma ekranı tuşları (`NEXT LEVEL`, `REPLAY`, `MAIN MENU`), duraklat paneli.
-  - [ ] **Öğretici:** ilk açılışta `TUT` ve Level 1 akışı; öğreticide yanlış takas.
-  - [ ] **Arayüz yalıtımı:** grid'in üstüne gelen bir tuşa (duraklat vb.) basınca alttaki hücre seçilmemeli.
-  - [ ] **Level seçme kaydırması:** ilerleme L40 civarındayken panel 5×5 sekmesinde açılıp L40'ı görünür/ortalı göstermeli; tek koyu kart L40 olmalı. (L30 testinde liste en üstte kaldı; ikinci satır için doğru olabilir, gözle bakılmadı.)
-  - [ ] **L100 sonrası:** `Tools/ColorSort/Unlock All Levels` → L100'ü bitir → menüde `CONTINUE · 1`, sonra L1 bitince `CONTINUE · 2`.
-  - [ ] **Android titreşim izni:** ilk Android build'inde üretilen manifest'te `android.permission.VIBRATE` olmalı. İzin yoksa titreşim sessizce kapanır (hata görünmez). Yoksa Custom Main Manifest ile izin açıkça eklenmeli.
-  - [ ] **Android cihaz:** hafif titreşim (API ≥ 26 ve < 26), çoklu dokunmada ikinci parmağın sürüklemeyi bozmaması, sürükleme sırasında bildirim çekmecesi / uygulamadan çıkış → hamle sayılmamalı.
-  - [ ] **iOS cihaz:** `HapticBridge.mm` Xcode'da derlenmeli, hafif titreşim hissedilmeli.
-  - [ ] **Ses:** kazanma akorunda çıtırtı olmamalı; ses kapalıyken diğer işlevler çalışmalı.
-- **Paket 4+ (UI Yenileme & İnteraktif Öğretici) tamamlandı:**
-  - `Menu.unity`: "Warm Gallery Paper" (`#F6F2EB` / `#FCF9F4` / `#1C1B18` / `#DDD5C7`) tasarımı, üst bar `?` (`HelpPanel` menüye taşındı) ve `Settings`, canlı 3×3 hero renk matı, `PLAY` + çerçeveli `LEVELS (N / 100)` satırı.
-  - `LevelSelectPanel` & `LevelSelectItem`: `_levelList` / `_itemPrefab` referans hatası düzeltildi; 3×3–8×8 boyut sekmeleri ve her boyuta özel renk ayrımı + `AccentBar` + `scrollSensitivity = 45` + `Scrollbar` eklendi.
-  - Sıfırlama araçları: Editör menüsü `Tools/ColorSort/Reset Progress (Level 1)` & `Unlock All Levels (100)` (`ProgressDebugTools.cs`) ve oyun içi `SettingsPanel` altında çift dokunuşlu `RESET PROGRESS` eklendi.
-  - `Gameplay.unity`: `?` butonu menüye taşındığı için kaldırıldı; `TutorialGuide.cs` (L1'de ilk takası gösteren hayalet imleç + hedef halkaları) ve kenar bırakma clamp koruması eklendi.
-2. **Sıradaki (Cihaz Testi & Mağaza):**
-   - Unity'de Play + Device Simulator ile 9:16, iPad 3:4 ve çentikli ekran kontrolü.
-   - Mağaza hazırlığı: şirket adı, package name, bundle ID, keystore, ikon/splash, WebGL template ölçekleme.
+## ✅ Bugün tamamlananlar (2026-12-14)
+- **Çoklu-ajan düzeni:** `CLAUDE.md` eklendi. Claude Code orkestratör ve alt-ajanlar ile `agy` (Antigravity CLI) için model/efor matrisi, worktree izolasyonu, review-merge sırası ve Unity MCP doğrulama kuralları (`af34483`).
+- **Dalga 1** (`8be4da3`…`aad2148`):
+  - Arayüze dokunma yalıtımı (tuşa basınca alttaki hücre seçilmez); tek parmak takibi; pause, odak kaybı veya iptal edilen dokunuşta sürükleme hamle sayılmadan geri alınır.
+  - `Cell.cs` tween'lerine `SetLink` ve eski tween'i öldürme.
+  - L100 → 101 taşması ve `ResetAll` kalıntısı düzeltildi; CONTINUE ve koyu kart `GetContinueLevel`'dan gelir.
+  - Level seçmede 25 kartlık nesne havuzu, mevcut level'a kaydırma, tek aktif kart.
+  - Hafif titreşim: Android JNI `VibrationEffect` (18 ms, API < 26 için geri dönüş) ve iOS `HapticBridge.mm` (`UIImpactFeedbackGenerator`); kazanma akoru çıtırtısı ve ses kapalıyken kaynak oluşturma düzeltildi.
+- **Dalga 2** (`c23e794`):
+  - 5×5 level'lar (L21–L45) yalnızca 2 çapraz köşe kilitli; yeniden üretimde renk, seed ve çözüm değişmedi, GUID korundu.
+  - `BoardSymmetry`: kilitlerle uyumlu simetrik/ayna çözümler de kazanma sayılır.
+  - `HintSolver`: Oklab ΔE ile yanlış yerdeki "en zor" hücreyi seçer. İpucu hücreyi otomatik taşır ve kilitler, hamle sayılmaz (+0); kalıcı 5 hak, `AddHints` ile artırılabilir.
+- **UI ikonları** (`3ff7018`): `IconBaker.cs` (SDF + 4×4 süper-örnekleme); yuvarlak ampul ipucu butonu, sayı rozeti (hak 0'da ▶ rozeti); menüde 8 dişli çark ikonu.
+- **Play Store Faz 1** (`047e7b9`):
+  - `AlgoStudioGames` / `com.algostudiogames.colorsort`, sürüm `1.0.0` (versionCode 1), Min API 26 / Target API 36, IL2CPP, yalnızca ARM64, AAB, Public debug sembolleri.
+  - Adaptive ikon (`AppIconBaker.cs`, "Okyanus" varyantı) ve `StoreAssets/icon_512.png`; Unity logosuz splash.
+  - `BackButtonRouter` ile Android Back tuşu (panel → pause → çıkış).
+  - HONOR DNY-NX9 (Android 16) cihaz testi: kurulum, açılış, `VIBRATE` izni doğrulandı.
+- **Play Store Faz 2** (`f861c80`, `1ba932d`, `29a7c93`, `0a14607`):
+  - `ColorSort.Core` asmdef; `CloudSaveData` ve `Merge` kuralları (en yüksek açık level, en düşük pozitif best, öğretici VEYA, ipucu hakkı en yeni kayıttan).
+  - GPGS v2.3.0 + EDM4U; `PlayGamesService` (sessiz giriş, bulut kayıt, 5 sn debounce; App ID yokken devre dışı). Başarımlar sonraya bırakıldı.
+  - Ayarlar'da koşullu `GOOGLE PLAY: SIGN IN` satırı.
+  - Cihazda App ID boşken çökme yok; Nearby kütüphanesi Bluetooth/konum izni eklemiyor.
+- **Play Store Faz 3** (`51a060a`, `7331d88`, `3943938`, `c6cbf8c`):
+  - `StripEditorOnlyAssemblies`: `Unity.AI.MCP.Runtime` ve `Unity.AI.Tracing` player build'ine girmez (APK'da doğrulandı).
+  - Google Mobile Ads v11.7.0 + UMP: `AdConsentService` (rıza → `MobileAds.Initialize`), `RewardedAdService` (preload, backoff, ödül yalnızca SDK geri çağrısında), `DailyAdLimit` (günde en fazla 3 reklam, reklam başına +1 ipucu, saat geri alınınca sıfırlanmaz), `AdsConfig` (geliştirmede Google test ID'leri), `AdsBuildGuard` (gerçek ID yoksa release build durur).
+  - Oyunda `+1 HINT` onay paneli (WATCH / CANCEL); Ayarlar'da koşullu `PRIVACY OPTIONS`.
+  - **EditMode testleri 120/120**; Android, iOS ve WebGL player derlemesi temiz.
+  - HONOR cihazında UMP geri çağrı kilitlenmesi bulundu ve düzeltildi (`MobileAdsEventExecutor` rıza çağrılarından önce başlatılıyor); log'da `Mobile Ads baslatildi` ve `Odullu reklam yuklendi` doğrulandı.
+
+## ▶ Sıradaki adımlar (yayın öncesi kalanlar)
+1. **Reklam cihaz testi:** HONOR'da `../ColorSort-builds/ColorSort-dev.apk` ile 6 madde:
+   - [ ] İpucu 0'da ▶ rozeti; butona basınca `+1 HINT` paneli açılıyor.
+   - [ ] WATCH → reklamı sonuna kadar izle → ipucu 1, metin `2/3 LEFT TODAY`.
+   - [ ] Ödül gelmeden kapatılan reklam ipucu ve günlük hak değiştirmiyor.
+   - [ ] 3 reklamdan sonra `NO MORE ADS TODAY`.
+   - [ ] Panel açıkken Back tuşu ve CANCEL paneli kapatıyor.
+   - [ ] Türkiye'de Ayarlar'da `PRIVACY OPTIONS` görünmüyor.
+2. **Keystore:** `~/Keys/algostudio-upload.keystore` (alias `colorsort-upload`) oluştur, yedekle; repoya girmez.
+3. **Play Console:**
+   - Uygulamayı oluştur, Play App Signing'i kabul et, Internal testing kanalı.
+   - App signing ve upload key SHA-1 değerleri → Play Games Services credentials.
+   - GPGS Resources XML (Saved Games açık) → Unity'de Play Games kurulumu.
+   - Gizlilik politikası URL'si, Data safety (reklam kimliği + Play Games verileri), "Contains ads", içerik derecelendirmesi, hedef kitle.
+   - Kapalı test (12 kişi × 14 gün), ardından Production.
+4. **AdMob:** gerçek `App ID` ve `Rewarded Ad Unit ID` → `Assets/Resources/AdsConfig.asset` (`releaseAndroidAppId`, `releaseAndroidRewardedId`); GDPR mesajı; ardından **imzalı release `.aab`**.
+5. **Önceki dalgalardan bekleyen manuel kontroller** (Unity odaktayken veya cihazda):
+   - [ ] Oyun sahnesi akışı: sürükle-bırak, kazanma ekranı tuşları, duraklat paneli; öğretici (`TUT` + L1).
+   - [ ] İpucu: otomatik taşıma + kilit, hamle +0, son iki yanlış hücrede kazanma, REPLAY'de kilitlerin kalkması.
+   - [ ] L21'de ayna çözümle kazanma; sürüklenen hücrenin kilit noktasının üstünden geçmesi.
+   - [ ] Level seçmede L40 civarına kaydırma; L100 sonrası `CONTINUE · 1`.
+   - [ ] Android çoklu dokunma; iOS `HapticBridge.mm` Xcode derlemesi ve titreşimi.
+   - [x] Android `VIBRATE` izni manifest'te (aapt2 ile doğrulandı).
+
+## 💡 Sonraki sürümler / fikir havuzu
+- Kazanma/kaybetme efektleri: hücreler boyunca ilerleyen kutlama dalgası, level paletinden konfeti, kaybetmede Oklab ile grileşme dalgası.
+- Google Play başarımları (altyapı hazır, kapsam dışı bırakıldı).
+- L100 sonrası tebrik ekranı (şu an geçici başa dönme).
+- Google Play In-App Review.
+- iOS App Store hazırlığı (bundle ID, imzalama, ATT/UMP, App Store Connect).
+- Teknik: `RaiseAdEventsOnUnityMainThread` yerine `MobileAdsEventExecutor.ExecuteInUpdate`; simetri ve ipucu seçimi için ayrı EditMode testleri.
 
 ## Yol haritası (öncelik sırasıyla)
 Kural: renk/level tarafında artık ince ayar yapılmaz; yalnızca oyunu bozan sorun çıkarsa dönülür. Odak oyunun geri kalanı.
@@ -52,13 +86,13 @@ Kural: renk/level tarafında artık ince ayar yapılmaz; yalnızca oyunu bozan s
 8. Gerçek cihaz testi: dokunma girdisi, ekran oranları (iPad, 9:16, çentikli), performans. ← sıradaki. Dokunma girdisi kod tarafında sağlamlaştırıldı (14.12.2026: tek parmak, arayüz yalıtımı, pause/iptal); cihazda doğrulanmadı.
 
 **C. Mağazaya hazırlık**
-10. Şirket adı, package name, bundle ID (sonradan değişmez). Keystore (Batuhan, git dışı).
-11. Uygulama ikonu, splash, mağaza görselleri, açıklama, gizlilik politikası.
-12. Gelir modeli kararı (reklam / tek seferlik / ücretsiz).
+10. ✅ Şirket adı ve Android package name (`047e7b9`). ⏳ Keystore (Batuhan, git dışı); iOS bundle ID sonra.
+11. ✅ Uygulama ikonu ve splash. ⏳ Mağaza görselleri, açıklama, gizlilik politikası.
+12. ✅ Gelir modeli: ücretsiz + yalnızca ödüllü reklam (günde 3, +1 ipucu).
 13. Web template ölçekleme.
 
 **D. Sonra / isteğe bağlı**
-- İpucu sistemi (doğru hücreyi göster / çözüme göz at) — tasarım kararı bekliyor.
+- ~~İpucu sistemi~~ → ✅ **Dalga 2'de eklendi.**
 - Editörde test kısayolları (Set Level, otomatik çöz, doğru hücreleri göster).
 - ~~Self-test RerollOffset'leri 0 kabul ediyor~~ → ✅ **Çözüldü (Paket 3).**
 - ~~`DefaultLevel.asset` → `Assets/Data/`~~ → ✅ **Taşındı (Paket 3).**
@@ -105,6 +139,10 @@ Kural: renk/level tarafında artık ince ayar yapılmaz; yalnızca oyunu bozan s
 ## Değişiklik günlüğü
 Yeni satır en üste. Biçim: `tarih · ne oldu · (kaynak)`.
 
+- 14.12.2026 · **Play Store Faz 3:** AdMob ödüllü reklam + UMP + günlük 3 reklam sınırı, `+1 HINT` paneli, `PRIVACY OPTIONS`, AI DLL'leri build dışı; cihazda UMP kilitlenmesi bulunup düzeltildi (`51a060a`, `7331d88`, `3943938`, `c6cbf8c`). (Claude Code + Claude alt-ajanları + Antigravity)
+- 14.12.2026 · **Play Store Faz 2:** `CloudSaveData` + `Merge`, GPGS v2.3.0 + EDM4U, `PlayGamesService`, Ayarlar Google Play satırı (`f861c80`, `1ba932d`, `29a7c93`, `0a14607`). (Claude Code + Claude alt-ajanları + Antigravity)
+- 14.12.2026 · **Play Store Faz 1:** kimlik, Android ayarları, adaptive ikon, splash, `BackButtonRouter`, HONOR cihaz testi (`047e7b9`). (Claude Code + Antigravity)
+- 14.12.2026 · **UI ikonları:** ampul ipucu butonu + rozet, menüde dişli çark (`3ff7018`). (Claude Code)
 - 14.12.2026 · **İkinci paralel dalga merge edildi:** S (Claude Opus): `BoardSymmetry` (8 simetri, kilit uyumlu yönelim), `HintSolver` (Oklab ΔE ile en zor hücre), `HintSelfTest`. V (`agy` neon-medium): `Cell` ipucu vurgusu ve ipucu kilidi görseli. L (`agy` neon-high): `FixedLockPattern.DiagonalCorners`, 5×5 kuralı, self-test asset kontrolleri. G (Claude Sonnet): `GameManager` ipucu akışı, simetri kabul eden kazanma kontrolü, `LevelProgress` ipucu hakları, `Give 5 Hints` menüsü. Ana oturum: `GeneratorSettings.asset` 5×5 kuralı, L21–45 yeniden üretimi, `Gameplay.unity` `HintButton`, kilit noktası çizim sırası (`Cell.SetSortingOrder`). Çapraz review: S + G → `agy` neon-xhigh, L + V → Claude Sonnet. (Claude Code orkestratör + Claude alt-ajanları + Antigravity)
 - 14.12.2026 · **İlk paralel dalga (A + B + C) merge edildi** (`8be4da3`, `861be70`, `8ed5c7d`, `0d78b88`, `aad2148`). A (Claude Sonnet): dokunmada tek parmak, arayüz üstünde hücre seçilmemesi, pause/odak kaybı/iptal edilen dokunmada sürükleme hamle sayılmadan geri alınır; `Cell.cs` tween'lerine `SetLink` + eski tween `Kill`; L100 → 101 taşması, `ResetAll` kalıntısı ve eski kayıt normalizasyonu. B (`agy` neon-medium): level seçmede 25 kartlık havuz, mevcut level sekmesi ve kaydırma, tek koyu kart, Play çift tıklama koruması, Ayarlar/Yardım paneli kapatır. C (`agy` neon-medium): Android JNI (18 ms) ve iOS `HapticBridge.mm` hafif titreşim, kazanma akoru çıtırtısı, ses kapalıyken kaynak oluşturulmaz. Çapraz review: A → `agy` neon-high, B + C → Claude Sonnet; CONTINUE hedefi kullanıcı kararıyla `GetContinueLevel`'a bağlandı. (Claude Code orkestratör + Claude alt-ajanları + Antigravity)
 - 14.12.2026 · `CLAUDE.md` eklendi: çoklu-ajan düzeni, model matrisi, Unity izolasyon kuralları (`af34483`). (Claude Code)
