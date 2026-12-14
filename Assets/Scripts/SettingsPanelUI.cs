@@ -94,7 +94,7 @@ public class SettingsPanelUI : MonoBehaviour
             if (show)
                 _playGamesStatusText.text = status == PlayGamesService.CloudStatus.SignedIn
                     ? "GOOGLE PLAY: CONNECTED"
-                    : "GOOGLE PLAY: CONNECTING\u2026";
+                    : "GOOGLE PLAY: CONNECTING...";
         }
     }
 

@@ -24,6 +24,16 @@ public class MainMenuController : MonoBehaviour
             ? _levelList.Levels.Count
             : LevelProgress.DefaultTotalLevels;
 
+    private void OnEnable()
+    {
+        LevelProgress.SnapshotApplied += RefreshUI; // bulut verisi gelince menu guncellenir
+    }
+
+    private void OnDisable()
+    {
+        LevelProgress.SnapshotApplied -= RefreshUI;
+    }
+
     private void Awake()
     {
 #if UNITY_ANDROID || UNITY_IOS

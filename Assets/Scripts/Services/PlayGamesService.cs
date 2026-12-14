@@ -22,6 +22,7 @@ public class PlayGamesService : MonoBehaviour
     public CloudStatus Status { get; private set; } = CloudStatus.Unavailable;
     public bool CanManualSignIn => Status == CloudStatus.SignedOut;
 
+#if UNITY_ANDROID && !UNITY_EDITOR
     private const string LogTag = "[PlayGames] ";
     private const string SavedGameName = "colorsort_progress";
     private const float DebounceSeconds = 5f;
@@ -30,8 +31,10 @@ public class PlayGamesService : MonoBehaviour
     private bool busy;
     private bool applying;
     private bool newerAppLogged;
+    private int syncId;
     private Coroutine debounce;
     private LevelList cachedLevelList;
+#endif
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     private static void Bootstrap()
@@ -68,15 +71,16 @@ public class PlayGamesService : MonoBehaviour
                 return;
             }
 
-            LevelProgress.ProgressChanged += OnProgressChanged;
-            LevelProgress.ProgressReset += OnProgressReset;
-
             SetStatus(CloudStatus.SigningIn);
             PlayGamesPlatform.Activate();
             PlayGamesPlatform.Instance.Authenticate(OnAuth); // sessiz giris
+            LevelProgress.ProgressChanged += OnProgressChanged;
+            LevelProgress.ProgressReset += OnProgressReset;
         }
         catch (Exception e)
         {
+            LevelProgress.ProgressChanged -= OnProgressChanged;
+            LevelProgress.ProgressReset -= OnProgressReset;
             Debug.LogWarning(LogTag + "Baslatma hatasi: " + e);
             SetStatus(CloudStatus.Unavailable);
         }
@@ -87,8 +91,10 @@ public class PlayGamesService : MonoBehaviour
     {
         if (Instance == this)
         {
+#if UNITY_ANDROID && !UNITY_EDITOR
             LevelProgress.ProgressChanged -= OnProgressChanged;
             LevelProgress.ProgressReset -= OnProgressReset;
+#endif
             Instance = null;
         }
     }
@@ -115,10 +121,11 @@ public class PlayGamesService : MonoBehaviour
         if (Status == s) return;
         Status = s;
         try { StatusChanged?.Invoke(); }
-        catch (Exception e) { Debug.LogWarning(LogTag + "StatusChanged hatasi: " + e); }
+        catch (Exception e) { Debug.LogWarning("[PlayGames] StatusChanged hatasi: " + e); }
     }
 
-    // ---- Degisiklik takibi (platformdan bagimsiz; Unavailable'da hic abone olunmaz) ----
+#if UNITY_ANDROID && !UNITY_EDITOR
+    // ---- Degisiklik takibi (yalnizca Android) ----
 
     private void OnProgressChanged()
     {
@@ -153,9 +160,12 @@ public class PlayGamesService : MonoBehaviour
         RequestSync();
     }
 
+    // Best-effort: asenkron yazma, surec oldurulmeden once bitmeyebilir. Kaybolan yazma
+    // sonraki acilista / resume'da (dirty + giris senkronu) yeniden denenir.
     private void OnApplicationPause(bool paused)
     {
         if (paused) Flush();
+        else RequestSync(); // resume: basarisiz yuklemeyi tekrar dene, diger cihaz ilerlemesini al
     }
 
     private void OnApplicationQuit()
@@ -177,15 +187,18 @@ public class PlayGamesService : MonoBehaviour
             if (cachedLevelList == null)
             {
                 var lists = Resources.FindObjectsOfTypeAll<LevelList>();
-                if (lists != null && lists.Length > 0) cachedLevelList = lists[0];
+                if (lists != null)
+                    for (int i = 0; i < lists.Length; i++)
+                        if (lists[i] != null && lists[i].Levels != null && lists[i].Levels.Count > 0)
+                        {
+                            cachedLevelList = lists[i];
+                            break;
+                        }
             }
-            return cachedLevelList != null && cachedLevelList.Levels != null && cachedLevelList.Levels.Count > 0
-                ? cachedLevelList.Levels.Count
-                : LevelProgress.DefaultTotalLevels;
+            return cachedLevelList != null ? cachedLevelList.Levels.Count : LevelProgress.DefaultTotalLevels;
         }
     }
 
-#if UNITY_ANDROID && !UNITY_EDITOR
     // GPGS v2 Android: tum geri cagrilar PlayGamesHelperObject.RunOnGameThread ile ana thread'e tasinir
     // (AndroidClient.Authenticate -> AsOnGameThreadCallback; AndroidSavedGameClient -> ToOnGameThread).
 
@@ -221,8 +234,11 @@ public class PlayGamesService : MonoBehaviour
         {
             busy = true;
             dirty = false;
+            int id = ++syncId;
             PlayGamesPlatform.Instance.SavedGame.OpenWithManualConflictResolution(
-                SavedGameName, DataSource.ReadCacheOrNetwork, true, OnConflict, OnOpened);
+                SavedGameName, DataSource.ReadCacheOrNetwork, true,
+                (r, o, od, u, ud) => OnConflict(id, r, o, od, u, ud),
+                (st, md) => OnOpened(id, st, md));
         }
         catch (Exception e)
         {
@@ -231,6 +247,8 @@ public class PlayGamesService : MonoBehaviour
         }
     }
 
+    private bool Stale(int id) => id != syncId || !busy;
+
     private void FinishOperation(bool ok)
     {
         busy = false;
@@ -238,19 +256,25 @@ public class PlayGamesService : MonoBehaviour
         else if (dirty) RestartDebounce(); // islem sirasinda yeni degisiklik geldi
     }
 
-    private void OnConflict(IConflictResolver resolver, ISavedGameMetadata original, byte[] originalData,
+    private void OnConflict(int id, IConflictResolver resolver, ISavedGameMetadata original, byte[] originalData,
         ISavedGameMetadata unmerged, byte[] unmergedData)
     {
+        if (Stale(id)) return;
         try
         {
             var a = CloudSaveData.FromBytes(originalData);
             var b = CloudSaveData.FromBytes(unmergedData);
             var merged = CloudSaveData.Merge(a, b);
 
-            // Yeni veriye sahip metadata; esitse / belirsizse original
+            // Oncelik: yuksek version -> yuksek resetAt -> yuksek savedAt -> original
             ISavedGameMetadata chosen = original;
             if (a == null && b != null) chosen = unmerged;
-            else if (a != null && b != null && b.savedAtUtcTicks > a.savedAtUtcTicks) chosen = unmerged;
+            else if (a != null && b != null)
+            {
+                if (b.version != a.version) chosen = b.version > a.version ? unmerged : original;
+                else if (b.resetAtUtcTicks != a.resetAtUtcTicks) chosen = b.resetAtUtcTicks > a.resetAtUtcTicks ? unmerged : original;
+                else if (b.savedAtUtcTicks > a.savedAtUtcTicks) chosen = unmerged;
+            }
 
             if (merged != null && !merged.IsFromNewerApp)
             {
@@ -260,19 +284,24 @@ public class PlayGamesService : MonoBehaviour
             }
             else
             {
-                resolver.ChooseMetadata(chosen);
+                resolver.ChooseMetadata(chosen); // yeni uygulama kaydi asla ezilmez
             }
         }
         catch (Exception e)
         {
             Debug.LogWarning(LogTag + "Catisma cozum hatasi: " + e);
             try { resolver.ChooseMetadata(original); }
-            catch (Exception e2) { Debug.LogWarning(LogTag + "ChooseMetadata hatasi: " + e2); }
+            catch (Exception e2)
+            {
+                Debug.LogWarning(LogTag + "ChooseMetadata hatasi: " + e2);
+                FinishOperation(false);
+            }
         }
     }
 
-    private void OnOpened(SavedGameRequestStatus status, ISavedGameMetadata metadata)
+    private void OnOpened(int id, SavedGameRequestStatus status, ISavedGameMetadata metadata)
     {
+        if (Stale(id)) return;
         try
         {
             if (status != SavedGameRequestStatus.Success)
@@ -282,7 +311,7 @@ public class PlayGamesService : MonoBehaviour
                 return;
             }
             PlayGamesPlatform.Instance.SavedGame.ReadBinaryData(metadata,
-                (s, data) => OnRead(s, metadata, data));
+                (s, data) => OnRead(id, s, metadata, data));
         }
         catch (Exception e)
         {
@@ -291,8 +320,9 @@ public class PlayGamesService : MonoBehaviour
         }
     }
 
-    private void OnRead(SavedGameRequestStatus status, ISavedGameMetadata metadata, byte[] data)
+    private void OnRead(int id, SavedGameRequestStatus status, ISavedGameMetadata metadata, byte[] data)
     {
+        if (Stale(id)) return;
         try
         {
             if (status != SavedGameRequestStatus.Success)
@@ -333,7 +363,7 @@ public class PlayGamesService : MonoBehaviour
 
             var update = new SavedGameMetadataUpdate.Builder()
                 .WithUpdatedDescription("ColorSort progress").Build();
-            PlayGamesPlatform.Instance.SavedGame.CommitUpdate(metadata, update, bytes, OnCommitted);
+            PlayGamesPlatform.Instance.SavedGame.CommitUpdate(metadata, update, bytes, (st, md) => OnCommitted(id, st, md));
         }
         catch (Exception e)
         {
@@ -342,13 +372,12 @@ public class PlayGamesService : MonoBehaviour
         }
     }
 
-    private void OnCommitted(SavedGameRequestStatus status, ISavedGameMetadata metadata)
+    private void OnCommitted(int id, SavedGameRequestStatus status, ISavedGameMetadata metadata)
     {
+        if (Stale(id)) return;
         if (status != SavedGameRequestStatus.Success)
             Debug.LogWarning(LogTag + "Kayit yazilamadi: " + status);
         FinishOperation(status == SavedGameRequestStatus.Success);
     }
-#else
-    private void RequestSync() { }
 #endif
 }
