@@ -13,8 +13,10 @@ public sealed class CloudSaveData
 
     public int version = CurrentVersion;
     public long savedAtUtcTicks;      // son yerel degisikligin zamani (DateTime.UtcNow.Ticks)
+    public long hintsSavedAtUtcTicks; // ipucu hakkinin son degistigi an
+    public long resetAtUtcTicks;      // son "ilerlemeyi sifirla" ani (reset epoch); 0 = hic sifirlanmadi
     public int maxUnlocked = 1;       // en yuksek acik level (>= 1)
-    public int currentLevel = 1;      // secili / devam edilecek level (>= 1)
+    public int currentLevel = 1;      // secili / devam edilecek level (1..maxUnlocked)
     public int[] best = new int[0];   // best[i] = level (i+1) icin en iyi hamle; 0 = tamamlanmadi
     public bool tutorialDone;
     public int hintsLeft;             // >= 0
@@ -33,8 +35,13 @@ public sealed class CloudSaveData
     public void Sanitize()
     {
         if (version < 1) version = 1;
+        if (savedAtUtcTicks < 0) savedAtUtcTicks = 0;
+        if (hintsSavedAtUtcTicks < 0) hintsSavedAtUtcTicks = 0;
+        if (resetAtUtcTicks < 0) resetAtUtcTicks = 0;
         if (maxUnlocked < 1) maxUnlocked = 1;
         if (currentLevel < 1) currentLevel = 1;
+        if (currentLevel > maxUnlocked) currentLevel = maxUnlocked;
+        if (maxUnlocked > 1) tutorialDone = true;
         if (hintsLeft < 0) hintsLeft = 0;
         if (best == null) best = new int[0];
         for (int i = 0; i < best.Length; i++)
@@ -43,14 +50,18 @@ public sealed class CloudSaveData
 
     public string ToJson() => JsonUtility.ToJson(this);
 
-    /// <summary>null/bos/bozuk JSON -> null; istisna firlatmaz. Basariliysa Sanitize edilmis doner.</summary>
+    /// <summary>
+    /// null/bos/bozuk/alakasiz JSON ('{}', '{"foo":1}', 'null') -> null; istisna firlatmaz.
+    /// version=0 ile baslayan nesneye yazilir; version gelmezse kayit reddedilir. Basariliysa Sanitize edilmis doner.
+    /// </summary>
     public static CloudSaveData FromJson(string json)
     {
         if (string.IsNullOrWhiteSpace(json)) return null;
         try
         {
-            var data = JsonUtility.FromJson<CloudSaveData>(json);
-            if (data == null) return null;
+            var data = new CloudSaveData { version = 0 };
+            JsonUtility.FromJsonOverwrite(json, data);
+            if (data.version < 1) return null;
             data.Sanitize();
             return data;
         }
@@ -78,11 +89,12 @@ public sealed class CloudSaveData
 
     /// <summary>
     /// Saf, yan etkisiz birlestirme; girdileri degistirmez, her zaman yeni nesne doner.
-    /// Ilerleme (maxUnlocked, best, tutorialDone) birlesim/en iyi kurali ile;
-    /// hintsLeft ve currentLevel daha yeni kayittan (esitse local) alinir.
+    /// Once reset epoch (eski sifirlamadan kalan kayit yok sayilir); sonra ilerleme birlesim/en iyi kurali ile,
+    /// hintsLeft hintsSavedAtUtcTicks'e, currentLevel savedAtUtcTicks'e gore daha yeni kayittan (esitse local).
     /// </summary>
     public static CloudSaveData Merge(CloudSaveData local, CloudSaveData remote)
     {
+        // 1. null durumlari (kendi version'i korunur)
         if (local == null && remote == null) return null;
         if (local == null) { var r = remote.Clone(); r.Sanitize(); return r; }
         if (remote == null) { var l = local.Clone(); l.Sanitize(); return l; }
@@ -90,12 +102,26 @@ public sealed class CloudSaveData
         var a = local.Clone(); a.Sanitize();
         var b = remote.Clone(); b.Sanitize();
 
+        // 8. version = max(CurrentVersion, a, b): IsFromNewerApp bilgisi korunur
+        int mergedVersion = Math.Max(CurrentVersion, Math.Max(a.version, b.version));
+
+        // 2. reset epoch: daha eski sifirlamaya ait kayit tamamen yok sayilir
+        if (a.resetAtUtcTicks != b.resetAtUtcTicks)
+        {
+            var winner = a.resetAtUtcTicks > b.resetAtUtcTicks ? a : b;
+            winner.version = mergedVersion;
+            winner.Sanitize();
+            return winner; // zaten kopya; girdiler degismez
+        }
+
         var result = new CloudSaveData
         {
-            version = CurrentVersion,
+            version = mergedVersion,
+            // 3.
             maxUnlocked = Math.Max(a.maxUnlocked, b.maxUnlocked),
             tutorialDone = a.tutorialDone || b.tutorialDone,
-            savedAtUtcTicks = Math.Max(a.savedAtUtcTicks, b.savedAtUtcTicks),
+            // 6.
+            resetAtUtcTicks = a.resetAtUtcTicks,
         };
 
         int len = Math.Max(a.best.Length, b.best.Length);
@@ -109,10 +135,15 @@ public sealed class CloudSaveData
         }
         result.best = merged;
 
-        var newer = b.savedAtUtcTicks > a.savedAtUtcTicks ? b : a; // esitse local kazanir
-        result.hintsLeft = newer.hintsLeft;
-        result.currentLevel = newer.currentLevel;
+        // 4. ipucu: kendi damgasina gore (esitse local)
+        result.hintsLeft = b.hintsSavedAtUtcTicks > a.hintsSavedAtUtcTicks ? b.hintsLeft : a.hintsLeft;
+        result.hintsSavedAtUtcTicks = Math.Max(a.hintsSavedAtUtcTicks, b.hintsSavedAtUtcTicks);
 
+        // 5. currentLevel: genel damgaya gore (esitse local)
+        result.currentLevel = b.savedAtUtcTicks > a.savedAtUtcTicks ? b.currentLevel : a.currentLevel;
+        result.savedAtUtcTicks = Math.Max(a.savedAtUtcTicks, b.savedAtUtcTicks);
+
+        // 9.
         result.Sanitize();
         return result;
     }
