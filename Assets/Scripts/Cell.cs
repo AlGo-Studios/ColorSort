@@ -29,8 +29,17 @@ public class Cell : MonoBehaviour
     private Vector3 _lockDotBaseScale;
     private bool _lockDotBaseScaleCached;
 
-    private const int FRONT = 1;
+    // Çizim sırası: duran hücre 0 (kilit noktası 1), öne çıkan hücre 2 (kilit noktası 3).
+    // Böylece sürüklenen/hareket eden hücre diğer hücrelerin kilit noktalarının üstünden geçer.
+    private const int FRONT = 2;
     private const int BACK = 0;
+    private const int LockDotOffset = 1;
+
+    private void SetSortingOrder(int order)
+    {
+        _bgSprite.sortingOrder = order;
+        if (_lockDotRenderer != null) _lockDotRenderer.sortingOrder = order + LockDotOffset;
+    }
     private const float HintLockDotScaleMultiplier = 1.35f;
     private const float HintDotPopDuration = 0.25f;
     private const float HintHighlightWhiteBlend = 0.35f;
@@ -53,9 +62,14 @@ public class Cell : MonoBehaviour
     public void Init(Color color, int x, int y, bool isLocked = false)
     {
         Color = color;
+        hintColorTween?.Kill();
         _bgSprite.color = Color;
         if (_lockDotRenderer != null)
         {
+            // Önceki ipucu kilidi görünümünü temizle (hücre yeniden kullanılırsa level kilidi noktası doğru ölçekte kalsın).
+            hintDotTween?.Kill();
+            CacheLockDotBaseScale();
+            _lockDotRenderer.transform.localScale = _lockDotBaseScale;
             _lockDotRenderer.gameObject.SetActive(isLocked);
             if (isLocked)
             {
@@ -65,6 +79,7 @@ public class Cell : MonoBehaviour
                     : new Color(1f, 1f, 1f, 0.85f);
             }
         }
+        SetSortingOrder(BACK);
         Position = new Vector2Int(x, y);
         transform.localPosition = new Vector3(x, y, 0);
         transform.localScale = Vector3.zero;
@@ -99,7 +114,7 @@ public class Cell : MonoBehaviour
 
     public void SelectedMoveStart()
     {
-        _bgSprite.sortingOrder = FRONT;
+        SetSortingOrder(FRONT);
         transform.localScale = Vector3.one * 1.2f;
     }
 
@@ -139,7 +154,7 @@ public class Cell : MonoBehaviour
             ).SetLink(gameObject);
         selectedMoveAnimation.onComplete = () =>
         {
-            _bgSprite.sortingOrder = BACK;
+            SetSortingOrder(BACK);
             transform.localScale = Vector3.one;
         };
         selectedMoveAnimation.Play();
@@ -147,7 +162,7 @@ public class Cell : MonoBehaviour
 
     public void MoveEnd()
     {
-        _bgSprite.sortingOrder = FRONT;
+        SetSortingOrder(FRONT);
         moveAnimation?.Kill();
         moveAnimation = transform.DOLocalMove(
             new Vector3(Position.x, Position.y, 0f),
@@ -155,7 +170,7 @@ public class Cell : MonoBehaviour
             ).SetLink(gameObject);
         moveAnimation.onComplete = () =>
         {
-            _bgSprite.sortingOrder = BACK;
+            SetSortingOrder(BACK);
         };
         moveAnimation.Play();
     }

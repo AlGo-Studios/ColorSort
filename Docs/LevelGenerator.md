@@ -105,7 +105,7 @@ Koordinatlar `(row, col)`, row 0 = alt satır. Bant ilerlemesi `t = (L − bantB
    |---|---|
    | 3x3 | kilit yok |
    | 4x4 | 4 köşe |
-   | 5x5 | 4 köşe + orta hücre |
+   | 5x5 | yalnızca 2 çapraz köşe: görsel sol üst `(4,0)` + sağ alt `(0,4)` (`DiagonalCorners`; 14.12.2026) |
    | 6x6 | 4 köşe |
    | 7x7 | 4 köşe + orta hücre |
    | 8x8 | 4 köşe + ortadaki 4 hücreden çapraz 2'si: sol alt `(3,3)` + sağ üst `(4,4)` |
@@ -115,7 +115,11 @@ Koordinatlar `(row, col)`, row 0 = alt satır. Bant ilerlemesi `t = (L − bantB
    - 4x4: 4 köşe + kritik kilit 2 → 0 (`round(lerp(2, 0, t))`), köşe yakını yok. Kritik sayısı 1 çıkan level'larda (L10–16)
      tek sayı kuralı uygulanır: 4x4'te köşe yakını kapasitesi 0 → o hücre serbest kalır (C 0, F 12).
 
-3. **5x5 ve üstü (L21'den itibaren) — kilit denklemi:**
+   - 5x5 (14.12.2026): yalnızca 2 çapraz köşe kilitli, denklem kapalı, köşe yakını ve kritik kilit yok (P2 K0 C0 F23, L21–45 sabit).
+     Bu iki köşe tahtayı anti-transpoze (sol üst–sağ alt köşegenine göre yansıma) karşı simetrik bıraktığı için ikinci bir görsel çözüm
+     vardır; oyun kazanmayı `BoardSymmetry.IsSolvedAny` ile kilitlerle uyumlu bütün simetrilerde kabul eder.
+
+3. **6x6 ve üstü (L46'dan itibaren) — kilit denklemi** (14.12.2026'ya kadar 5x5'i de kapsıyordu; aşağıdaki 5x5 değerleri tarihsel):
    ```
    P = sabit desen sayısı        (5x5: 5, 6x6: 4, 7x7: 5, 8x8: 6)
    A = N² − P                    (desen dışındaki hücreler)
@@ -132,7 +136,7 @@ Koordinatlar `(row, col)`, row 0 = alt satır. Bant ilerlemesi `t = (L − bantB
    - Bant başında (t = 0) F = %75·A, bant sonunda (t = 1) F = A (yalnızca sabit desen kilitli).
    - Bant başı değerleri (varsayılan): 5x5 L21 K3 C2 F15 · 6x6 L46 K4 C4 F24 · 7x7 L66 K7 C4 F33 · 8x8 L86 K8 C6 F44.
      5x5'te K L21–32 boyunca 3, L33–37 0, L38–42 1, L43'ten itibaren 0.
-   - F bant içinde ve bant geçişlerinde **hiç azalmaz** (L20 4x4: 12 → L21: 15; L45: 20 → L46: 24; L65: 32 → L66: 33; L85: 44 → L86: 44). Self-test kontrol eder.
+   - F bant içinde ve bant geçişlerinde **hiç azalmaz** (L20 4x4: 12 → L21: 23 (eskiden 15); L45: 20 → L46: 24; L65: 32 → L66: 33; L85: 44 → L86: 44). Self-test kontrol eder.
    - `s` (`FreeRatioStart`) ve `k` (`CriticalShare`) `GeneratorSettings`'ten ayarlanır.
 
    **Köşe yakını yerleşimi** (K tane, 180° dönme simetrik çiftler halinde, sabit sıra):

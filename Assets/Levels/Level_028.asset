@@ -20,18 +20,11 @@ MonoBehaviour:
   Row: 5
   Col: 5
   LockedCells:
-  - {x: 0, y: 0}
-  - {x: 0, y: 2}
   - {x: 0, y: 4}
-  - {x: 1, y: 1}
-  - {x: 2, y: 2}
-  - {x: 3, y: 3}
   - {x: 4, y: 0}
-  - {x: 4, y: 2}
-  - {x: 4, y: 4}
   Seed: 720696290
   RerollOffset: 0
-  Difficulty: 0.474
+  Difficulty: 0.551
   Solution:
   - {r: 0.08615999, g: 0.6333795, b: 0.813611, a: 1}
   - {r: 0.33558607, g: 0.60471827, b: 0.8173147, a: 1}

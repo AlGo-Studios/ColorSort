@@ -42,10 +42,10 @@ MonoBehaviour:
     CriticalStart: 2
     CriticalEnd: 0
   - Size: 5
-    Pattern: 2
+    Pattern: 4
     NeighborKind: 0
-    MaxCornerNeighbors: 4
-    UseEquation: 1
+    MaxCornerNeighbors: 0
+    UseEquation: 0
     CriticalStart: 0
     CriticalEnd: 0
   - Size: 6
@@ -73,19 +73,24 @@ MonoBehaviour:
   CriticalShare: 0.4
   ContrastStart: 1
   ContrastEnd: 0.3
-  LightnessRange: {x: 0.4, y: 0.92}
-  LightnessSpanEasy: 0.5
-  LightnessSpanHard: 0.25
-  HueSpanEasy: 120
-  HueSpanHard: 60
-  MaxHueSpan: 120
-  CornerChroma: 0.13
-  SpanMargin: 1.2
-  MinCornerChroma: 0.06
+  CenterLightness: {x: 0.45, y: 0.85}
+  CenterChroma: {x: 0.1, y: 0.14}
+  HueOrigin: 0
+  HueJitter: 15
+  HueJitterWide: 30
+  FlexHueWindow: 45
+  FlexChromaMin: 0.065
+  LightnessWeight: 0.8
+  HueVectorEasy: 0.16
+  HueVectorHard: 0.1
+  DiagonalFromLevel: 21
+  DiagonalChance: {x: 0.1, y: 0.5}
+  MinCellChroma: 0.06
   MidToneMaxLightness: 0.8
   MudHueRange: {x: 40, y: 115}
   MudMaxLightness: 0.65
   MinPairwiseDeltaE: 3
-  MaxAttempts: 200
+  MinDeltaEFloorLarge: 2.5
+  MinBackgroundDeltaE: 6
   BackgroundLightness: {x: 0.93, y: 0.98}
   BackgroundMaxChroma: 0.012

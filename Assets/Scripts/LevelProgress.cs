@@ -12,12 +12,16 @@ public static class LevelProgress
     /// <summary>Global, kalici ipucu hakki (level'lar arasi tasinir, iade edilmez).</summary>
     public static int HintsLeft => PlayerPrefs.GetInt(HintsKey, StartingHints);
 
+    /// <summary>Ipucu hakki degisince (harcama, ekleme, sifirlama) tetiklenir; acik UI sayaci guncellesin diye.</summary>
+    public static event System.Action HintsChanged;
+
     public static bool TryConsumeHint()
     {
         int left = HintsLeft;
         if (left <= 0) return false;
         PlayerPrefs.SetInt(HintsKey, left - 1);
         PlayerPrefs.Save();
+        HintsChanged?.Invoke();
         return true;
     }
 
@@ -27,6 +31,7 @@ public static class LevelProgress
         if (amount <= 0) return;
         PlayerPrefs.SetInt(HintsKey, HintsLeft + amount);
         PlayerPrefs.Save();
+        HintsChanged?.Invoke();
     }
 
     public static bool IsTutorialDone =>
@@ -128,6 +133,7 @@ public static class LevelProgress
         for (int i = 1; i <= upper; i++)
             PlayerPrefs.DeleteKey("Best" + i);
         PlayerPrefs.Save();
+        HintsChanged?.Invoke();
     }
 
     private static void Write(int current, int max)

@@ -9,6 +9,13 @@ Son güncelleme: 14 Aralık 2026 · Ayrıntılı teknik kaynak: `Docs/LevelGener
 - Kod: `GameManager.cs`, `Cell.cs`, `Level.cs` (ScriptableObject), `LevelList.cs`, `SafeArea.cs`, `Oklab.cs`, `Scripts/Generator/`.
 
 ## ▶ Buradan devam (Gerçek Cihaz Testi & Mağaza Hazırlığı)
+- **İkinci paralel dalga (14.12.2026): 5×5 iki çapraz köşe kilidi + ipucu sistemi merge edildi; manuel test bekliyor.** Unity MCP ile yapılanlar: editör derlemesi temiz; Android, iOS ve WebGL player script'leri derlendi; `HintSelfTest` hepsi PASS; `GeneratorSelfTest` hata 0; L21–45 yeniden üretildi (yalnızca `LockedCells` ve `Difficulty` değişti, GUID korundu).
+- **Dalga 2 manuel test listesi:**
+  - [ ] **İpucu:** L21+ bir level'da `HINT · 5` görünmeli (öğreticide görünmemeli); basınca hücre hedefe otomatik gider, kilit noktası belirir, hamle sayısı artmaz, sayaç 4'e düşer; ipucu hücresi bir daha sürüklenemez.
+  - [ ] **Son iki yanlış hücrede ipucu** kazanma ekranını açmalı; Best en az 1 yazılmalı.
+  - [ ] **REPLAY / yeniden başlatma:** ipucu kilitleri kalkmalı, harcanan hak geri gelmemeli. Hak 0'da tuş pasif olmalı (`Tools/ColorSort/Give 5 Hints` ile doldurulur). `RESET PROGRESS` hakkı 5'e döndürmeli.
+  - [ ] **5×5 simetri:** L21'de tahtayı sol üst–sağ alt köşegenine göre ayna çözümüyle bitirince de kazanma tetiklenmeli.
+  - [ ] **Çizim sırası:** sürüklenen hücre başka bir hücrenin kilit noktasının üstünden geçmeli (nokta hücrenin üstünde görünmemeli).
 - **İlk paralel dalga (14.12.2026) merge edildi; manuel test bekliyor.** Unity MCP ile yapılanlar: editör derlemesi temiz; Android, iOS ve WebGL için player script'leri derlendi; `HapticBridge.mm` yalnızca iOS'a atandı; ilerleme mantığı 6 senaryoda doğrulandı; menü ve level seçme ekranı Play modunda doğrulandı. Unity arka planda olduğu için oyun sahnesi çalıştırılamadı.
 - **Manuel test listesi:**
   - [ ] **Oyun sahnesi (editörde, Unity odaktayken):** bir level oyna. Sürükle-bırak, takas, hamle sayısı, kazanma ekranı tuşları (`NEXT LEVEL`, `REPLAY`, `MAIN MENU`), duraklat paneli.
@@ -69,13 +76,15 @@ Kural: renk/level tarafında artık ince ayar yapılmaz; yalnızca oyunu bozan s
 
 ## Level sistemi kararları (özet)
 - **Boyut tablosu:** 3×3 L1–5 · 4×4 L6–20 · 5×5 L21–45 · 6×6 L46–65 · 7×7 L66–85 · 8×8 L86–100.
-- **Sabit kilit desenleri:** 3×3 kilitsiz · 4×4 4 köşe · 5×5 köşeler + orta · 6×6 köşeler · 7×7 köşeler + orta · 8×8 köşeler + (3,3)+(4,4).
+- **Sabit kilit desenleri:** 3×3 kilitsiz · 4×4 4 köşe · 5×5 yalnızca 2 çapraz köşe (görsel sol üst + sağ alt; 14.12.2026) · 6×6 köşeler · 7×7 köşeler + orta · 8×8 köşeler + (3,3)+(4,4).
 - **Köşe yakını kilitler** zorlukla azalır (5×5/6×6 çapraz komşu, en fazla 4; 7×7/8×8 yatay+dikey, en fazla 8; 180° simetrik, K tek olabilir).
-- **Kilit denklemi (5×5+):** `A = N² − P`, `F = round(A·(s + (1−s)·t))`, `E = A − F`, `C = round(E·k)`, `K = E − C`; `s = 0.75`, `k = 0.4`. F hiç azalmaz.
-- Bant başı: 5×5 L21 **P5 K3 C2 F15** · 7×7 L66 **P5 K7 C4 F33**. **4×4:** kritik `round(lerp(2, 0, t))`, köşe yakını yok; L10–16 C0.
+- **Kilit denklemi (6×6+; 5×5 artık P2 F23 sabit):** `A = N² − P`, `F = round(A·(s + (1−s)·t))`, `E = A − F`, `C = round(E·k)`, `K = E − C`; `s = 0.75`, `k = 0.4`. F hiç azalmaz.
+- Bant başı: 5×5 L21–45 **P2 K0 C0 F23** (eskiden L21 P5 K3 C2 F15) · 7×7 L66 **P5 K7 C4 F33**. **4×4:** kritik `round(lerp(2, 0, t))`, köşe yakını yok; L10–16 C0.
 - En az 2 serbest hücre. Shuffle rastgele. Best skoru level numarasına göre. Arka plan açık nötr (seed'e göre hafif ton).
 - Seed: hash(baseSeed, levelIndex, RerollOffset). Save: Level_001..100 (`Assets/Levels`), GUID korunur. RerollOffset: yalnızca L87 = 9.
 - **CONTINUE ve level seçmedeki koyu kart** tek kaynaktan gelir: `LevelProgress.GetContinueLevel` = en yüksek açık level; son level de tamamlanmışsa (sarma sonrası) `CurrentLevel`. (14.12.2026 kararı)
+- **Kazanma simetrileri:** tahta kilitli hücrelerle (level + ipucu kilitleri) uyumlu 8 kare simetrisinden herhangi birinde çözülmüşse kazanılır (`BoardSymmetry`); satır ≠ sütunsa 90° dönmeler ve köşegen yansımaları kapalı.
+- **İpucu:** global ve kalıcı hak (`HintsLeft`, başlangıç 5, `AddHints` ileride ödül için); yanlış yerdeki en zor kilitsiz hücre (diğer yanlış hücrelere en küçük Oklab ΔE) hedefe otomatik taşınır ve o konum çalışma zamanında kilitlenir; hamle sayılmaz; hak yalnızca oyun boştayken ve seçim başarılıysa harcanır; Best = max(1, hamle). Öğreticide tuş gizli.
 - **Fallback level:** `Assets/Data/DefaultLevel.asset` — `GameManager._currentlevelData`, sadece `GetLevel(n)` null dönerse.
 
 ## Renk sistemi v2 — son hali (kapandı)
@@ -91,11 +100,12 @@ Kural: renk/level tarafında artık ince ayar yapılmaz; yalnızca oyunu bozan s
 - Görsel inceleme: palet canlı ve çeşitli; zeytin/haki tonlar (ör. L58) biraz donuk ama kabul.
 
 ## Açık sorunlar
-- Oyuncu oynarken doğru hücreyi göremiyor; tasarım kararı bekliyor.
+- 5×5 zorluk sıçraması: L20 (4×4) 12 serbest hücre → L21–45 23 (L46 24). Bilinçli karar, oyun testinde değerlendirilecek.
 
 ## Değişiklik günlüğü
 Yeni satır en üste. Biçim: `tarih · ne oldu · (kaynak)`.
 
+- 14.12.2026 · **İkinci paralel dalga merge edildi:** S (Claude Opus): `BoardSymmetry` (8 simetri, kilit uyumlu yönelim), `HintSolver` (Oklab ΔE ile en zor hücre), `HintSelfTest`. V (`agy` neon-medium): `Cell` ipucu vurgusu ve ipucu kilidi görseli. L (`agy` neon-high): `FixedLockPattern.DiagonalCorners`, 5×5 kuralı, self-test asset kontrolleri. G (Claude Sonnet): `GameManager` ipucu akışı, simetri kabul eden kazanma kontrolü, `LevelProgress` ipucu hakları, `Give 5 Hints` menüsü. Ana oturum: `GeneratorSettings.asset` 5×5 kuralı, L21–45 yeniden üretimi, `Gameplay.unity` `HintButton`, kilit noktası çizim sırası (`Cell.SetSortingOrder`). Çapraz review: S + G → `agy` neon-xhigh, L + V → Claude Sonnet. (Claude Code orkestratör + Claude alt-ajanları + Antigravity)
 - 14.12.2026 · **İlk paralel dalga (A + B + C) merge edildi** (`8be4da3`, `861be70`, `8ed5c7d`, `0d78b88`, `aad2148`). A (Claude Sonnet): dokunmada tek parmak, arayüz üstünde hücre seçilmemesi, pause/odak kaybı/iptal edilen dokunmada sürükleme hamle sayılmadan geri alınır; `Cell.cs` tween'lerine `SetLink` + eski tween `Kill`; L100 → 101 taşması, `ResetAll` kalıntısı ve eski kayıt normalizasyonu. B (`agy` neon-medium): level seçmede 25 kartlık havuz, mevcut level sekmesi ve kaydırma, tek koyu kart, Play çift tıklama koruması, Ayarlar/Yardım paneli kapatır. C (`agy` neon-medium): Android JNI (18 ms) ve iOS `HapticBridge.mm` hafif titreşim, kazanma akoru çıtırtısı, ses kapalıyken kaynak oluşturulmaz. Çapraz review: A → `agy` neon-high, B + C → Claude Sonnet; CONTINUE hedefi kullanıcı kararıyla `GetContinueLevel`'a bağlandı. (Claude Code orkestratör + Claude alt-ajanları + Antigravity)
 - 14.12.2026 · `CLAUDE.md` eklendi: çoklu-ajan düzeni, model matrisi, Unity izolasyon kuralları (`af34483`). (Claude Code)
 - 13.12.2026 · **Ayrı Öğretici Level (`TUT`) + Tıklayan El İmleci:** İlk açılışta Level 1 öncesi tek takaslı özel öğretici (`TutorialDone` anahtarı; bitince `TUTORIAL COMPLETE` → Level 1), küçültülmüş hedef halkaları (`0.26f`) ve özel çizilmiş tıklayan el sprite'ı (`Assets/Sprites/TutorialHand.png`) eklendi; ipucu yazısı sadeleştirildi. (Antigravity + Unity MCP)

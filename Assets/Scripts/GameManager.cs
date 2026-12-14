@@ -80,6 +80,9 @@ public class GameManager : MonoBehaviour
         hasGameStarted = false;
     }
 
+    private void OnEnable() => LevelProgress.HintsChanged += RefreshHintUI;
+    private void OnDisable() => LevelProgress.HintsChanged -= RefreshHintUI;
+
     private void Start()
     {
         LevelProgress.Normalize(TotalLevels); // eski kayıttaki 101 vb. kalıcı düzeltilir
