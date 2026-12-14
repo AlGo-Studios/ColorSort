@@ -488,11 +488,8 @@ public class GameManager : MonoBehaviour
         }
         else
         {
-            if (bestNum == 0 || bestNum > Mathf.Max(1, moveNum))
-            {
-                bestNum = Mathf.Max(1, moveNum); // yalnizca ipucuyla cozulse de tamamlandi sayilir
-            }
-            PlayerPrefs.SetInt("Best" + levelNum.ToString(), bestNum);
+            LevelProgress.RecordBestMoves(levelNum, moveNum); // yalnizca ipucuyla cozulse de tamamlandi sayilir
+            bestNum = LevelProgress.GetBestMoves(levelNum);
             _bestText.text = bestNum.ToString();
             LevelProgress.CompleteLevel(levelNum, TotalLevels);
         }
