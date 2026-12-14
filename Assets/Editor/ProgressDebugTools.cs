@@ -10,6 +10,13 @@ public static class ProgressDebugTools
         Debug.Log("ColorSort: İlerleme sıfırlandı (Level 1).");
     }
 
+    [MenuItem("Tools/ColorSort/Give 5 Hints")]
+    public static void GiveHints()
+    {
+        LevelProgress.AddHints(5);
+        Debug.Log("ColorSort: 5 ipucu eklendi, toplam: " + LevelProgress.HintsLeft);
+    }
+
     [MenuItem("Tools/ColorSort/Unlock All Levels (100)")]
     public static void UnlockAllLevels()
     {

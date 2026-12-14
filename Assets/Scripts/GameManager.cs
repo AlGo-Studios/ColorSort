@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using DG.Tweening;
 using TMPro;
 using UnityEngine;
@@ -32,6 +33,9 @@ public class GameManager : MonoBehaviour
     [SerializeField] private GameObject _tutorialHint;
     [SerializeField] private TMP_Text _tutorialBannerText;
     [SerializeField] private TutorialGuide _tutorialGuide;
+    [Tooltip("Ipucu butonu (kuruluma sonra baglanir; bos olabilir).")]
+    [SerializeField] private UnityEngine.UI.Button _hintButton;
+    [SerializeField] private TMP_Text _hintCountText;
 
 
     private int levelNum;
@@ -51,6 +55,9 @@ public class GameManager : MonoBehaviour
 
     private Cell[,] cells;
     private Color[,] correctColors;
+
+    // Calisma zamani ipucu kilitleri (row, col); Level asset'ine yazilmaz, sahne yeniden yuklenince sifirlanir.
+    private readonly HashSet<Vector2Int> hintLocked = new HashSet<Vector2Int>();
 
     private Cell selectedCell;
     private Cell movedCell;
@@ -112,6 +119,7 @@ public class GameManager : MonoBehaviour
                 _tutorialBannerText.text = "TAP PLAY TO START";
         }
 
+        RefreshHintUI();
         LayoutGrid();
         SpawnCells();
     }
@@ -156,6 +164,7 @@ public class GameManager : MonoBehaviour
 
     private void SpawnCells()
     {
+        hintLocked.Clear();
         cells = new Cell[_currentlevelData.Row, _currentlevelData.Col];
         correctColors = new Color[_currentlevelData.Row, _currentlevelData.Col];
 
@@ -229,6 +238,7 @@ public class GameManager : MonoBehaviour
 
         hasGameStarted = true;
         _playButtonTransform.gameObject.SetActive(false);
+        RefreshHintUI();
     }
 
     private void Update()
@@ -378,58 +388,102 @@ public class GameManager : MonoBehaviour
                 return;
             }
 
-            Vector2Int tempPos = selectedCell.Position;
-            selectedCell.Position = movedCell.Position;
-            movedCell.Position = tempPos;
-
-            cells[selectedCell.Position.y, selectedCell.Position.x] = selectedCell;
-            cells[movedCell.Position.y, movedCell.Position.x] = movedCell;
-
-            selectedCell.SelectedMoveEnd();
-            movedCell.MoveEnd();
-
-            moveNum++;
-            _movesText.text = moveNum.ToString();
-            SoundFeedback.PlaySwap();
-            tutorialActive = false;
-            if (_tutorialHint != null && _tutorialHint.activeSelf) _tutorialHint.SetActive(false);
+            PerformSwap(selectedCell, movedCell, true);
         }
     }
 
-    private bool IsSolved()
+    /// <summary>
+    /// a ve b hucrelerinin Position/cells[,] takasini yapar ve animasyonlari baslatir. selectedCell/movedCell
+    /// ayarlanmis ve canMove=false olmalidir; Update'in ustundeki durum makinesi iki animasyonu bekleyip CheckWin cagirir.
+    /// </summary>
+    private void PerformSwap(Cell a, Cell b, bool countMove)
     {
-        for (int i = 0; i < Rows; i++)
-        {
-            for (int j = 0; j < Cols; j++)
-            {
-                if (cells[i, j].Color != correctColors[i, j])
-                    return false;
-            }
-        }
-        return true;
+        Vector2Int tempPos = a.Position;
+        a.Position = b.Position;
+        b.Position = tempPos;
+
+        cells[a.Position.y, a.Position.x] = a;
+        cells[b.Position.y, b.Position.x] = b;
+
+        a.SelectedMoveEnd();
+        b.MoveEnd();
+        SoundFeedback.PlaySwap();
+
+        if (!countMove) return;
+
+        moveNum++;
+        _movesText.text = moveNum.ToString();
+        tutorialActive = false;
+        if (_tutorialHint != null && _tutorialHint.activeSelf) _tutorialHint.SetActive(false);
     }
+
+    public void ClickedHintButton()
+    {
+        // canMove false: swap animasyonu calisiyor; selectedCell dolu: surukleme var.
+        if (!hasGameStarted || !canStartClicking || !canMove || selectedCell != null
+            || isPaused || hasGameFinished || isTutorialLevel || LevelProgress.HintsLeft <= 0
+            || cells == null)
+            return;
+
+        if (!HintSolver.TryPick(BuildBoardColors(), correctColors, IsLocked, out Vector2Int from, out Vector2Int to))
+            return;
+        Cell a = cells[from.x, from.y]; // from/to = (row, col)
+        Cell b = cells[to.x, to.y];
+        if (a == null || b == null || a == b) return;
+        if (!LevelProgress.TryConsumeHint()) return; // tuketim: durum bos + TryPick basarili olduktan sonra
+
+        // SelectedMoveEnd normalde SelectedMoveStart'tan sonra cagrilir (on siraya al + 1.2 olcek, bitince geri alir);
+        // ipucunda da ayni gorunum icin once SelectedMoveStart cagrilir. b icin MoveEnd zaten kendi sirasini ayarlar.
+        a.SelectedMoveStart();
+        selectedCell = a;
+        movedCell = b;
+        canMove = false;
+        PerformSwap(a, b, false); // hamle sayilmaz
+
+        hintLocked.Add(to);
+        a.SetHintLocked();
+        a.PlayHintHighlight();
+        RefreshHintUI();
+    }
+
+    private void RefreshHintUI()
+    {
+        bool show = hasGameStarted && !hasGameFinished && !isTutorialLevel;
+        int left = LevelProgress.HintsLeft;
+        if (_hintButton != null)
+        {
+            if (_hintButton.gameObject.activeSelf != show) _hintButton.gameObject.SetActive(show);
+            _hintButton.interactable = left > 0;
+        }
+        if (_hintCountText != null) _hintCountText.text = "HINT · " + left;
+    }
+
+    private Color[,] BuildBoardColors()
+    {
+        var board = new Color[Rows, Cols];
+        for (int r = 0; r < Rows; r++)
+            for (int c = 0; c < Cols; c++)
+                board[r, c] = cells[r, c].Color;
+        return board;
+    }
+
+    private bool IsSolved() => BoardSymmetry.IsSolvedAny(BuildBoardColors(), correctColors, IsLocked);
 
     private void CheckWin()
     {
-        for (int i = 0; i < Rows; i++)
-        {
-            for (int j = 0; j < Cols; j++)
-            {
-                if (cells[i, j].Color != correctColors[i, j])
-                    return;
-            }
-        }
+        if (!IsSolved()) return;
 
         hasGameFinished = true;
+        RefreshHintUI();
         if (isTutorialLevel)
         {
             LevelProgress.CompleteTutorial();
         }
         else
         {
-            if (bestNum == 0 || bestNum > moveNum)
+            if (bestNum == 0 || bestNum > Mathf.Max(1, moveNum))
             {
-                bestNum = moveNum;
+                bestNum = Mathf.Max(1, moveNum); // yalnizca ipucuyla cozulse de tamamlandi sayilir
             }
             PlayerPrefs.SetInt("Best" + levelNum.ToString(), bestNum);
             _bestText.text = bestNum.ToString();
@@ -541,8 +595,9 @@ public class GameManager : MonoBehaviour
     }
 
     private bool IsLocked(int x, int y) =>
-        _currentlevelData != null && _currentlevelData.LockedCells != null
-        && _currentlevelData.LockedCells.Contains(new Vector2Int(x, y));
+        hintLocked.Contains(new Vector2Int(x, y))
+        || (_currentlevelData != null && _currentlevelData.LockedCells != null
+            && _currentlevelData.LockedCells.Contains(new Vector2Int(x, y)));
 
     private int TotalLevels =>
         _levelList != null && _levelList.Levels != null && _levelList.Levels.Count > 0
@@ -590,6 +645,7 @@ public class GameManager : MonoBehaviour
         if (_losePanel != null)
         {
             isPaused = true;
+            if (_hintButton != null) _hintButton.gameObject.SetActive(false);
             if (_pausePanel != null) _pausePanel.SetActive(false);
             _losePanel.SetActive(true);
             return;

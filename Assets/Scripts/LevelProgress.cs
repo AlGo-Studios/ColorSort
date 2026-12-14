@@ -4,8 +4,30 @@ public static class LevelProgress
 {
     public const string MaxUnlockedKey = "MaxUnlockedLevel";
     public const string TutorialDoneKey = "TutorialDone";
+    public const string HintsKey = "HintsLeft";
+    public const int StartingHints = 5;
     public const int DefaultTotalLevels = 100;
     private const int StaleBestKeyMargin = 50;
+
+    /// <summary>Global, kalici ipucu hakki (level'lar arasi tasinir, iade edilmez).</summary>
+    public static int HintsLeft => PlayerPrefs.GetInt(HintsKey, StartingHints);
+
+    public static bool TryConsumeHint()
+    {
+        int left = HintsLeft;
+        if (left <= 0) return false;
+        PlayerPrefs.SetInt(HintsKey, left - 1);
+        PlayerPrefs.Save();
+        return true;
+    }
+
+    /// <summary>Ileride odul/reklam icin; amount &lt;= 0 yok sayilir.</summary>
+    public static void AddHints(int amount)
+    {
+        if (amount <= 0) return;
+        PlayerPrefs.SetInt(HintsKey, HintsLeft + amount);
+        PlayerPrefs.Save();
+    }
 
     public static bool IsTutorialDone =>
         PlayerPrefs.GetInt(TutorialDoneKey, 0) == 1 || MaxUnlockedLevel > 1;
@@ -100,6 +122,7 @@ public static class LevelProgress
         int upper = Mathf.Max(totalLevels + StaleBestKeyMargin,
             Mathf.Max(PlayerPrefs.GetInt(MaxUnlockedKey, 1), PlayerPrefs.GetInt(GameManager.LevelKey, 1)));
         PlayerPrefs.DeleteKey(TutorialDoneKey);
+        PlayerPrefs.DeleteKey(HintsKey);
         PlayerPrefs.DeleteKey(MaxUnlockedKey);
         PlayerPrefs.DeleteKey(GameManager.LevelKey);
         for (int i = 1; i <= upper; i++)
