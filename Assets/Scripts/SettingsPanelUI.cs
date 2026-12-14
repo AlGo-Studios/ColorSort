@@ -16,13 +16,21 @@ public class SettingsPanelUI : MonoBehaviour
     [SerializeField] private Image _resetBg;
     [SerializeField] private TMP_Text _resetText;
     [SerializeField] private MainMenuController _menuController;
+    [SerializeField] private Button _playGamesButton;
+    [SerializeField] private TMP_Text _playGamesStatusText;
 
     private bool awaitingResetConfirm;
 
     private void OnEnable()
     {
         awaitingResetConfirm = false;
+        PlayGamesService.StatusChanged += RefreshPlayGames;
         Refresh();
+    }
+
+    private void OnDisable()
+    {
+        PlayGamesService.StatusChanged -= RefreshPlayGames;
     }
 
     public void ToggleSound()
@@ -64,8 +72,36 @@ public class SettingsPanelUI : MonoBehaviour
         SoundFeedback.PlaySwap();
     }
 
+    public void ClickedPlayGamesSignIn()
+    {
+        var service = PlayGamesService.Instance;
+        if (service != null) service.ManualSignIn();
+    }
+
+    private void RefreshPlayGames()
+    {
+        var service = PlayGamesService.Instance;
+        var status = service != null ? service.Status : PlayGamesService.CloudStatus.Unavailable;
+
+        if (_playGamesButton != null)
+            _playGamesButton.gameObject.SetActive(status == PlayGamesService.CloudStatus.SignedOut);
+
+        if (_playGamesStatusText != null)
+        {
+            bool show = status == PlayGamesService.CloudStatus.SignedIn
+                || status == PlayGamesService.CloudStatus.SigningIn;
+            _playGamesStatusText.gameObject.SetActive(show);
+            if (show)
+                _playGamesStatusText.text = status == PlayGamesService.CloudStatus.SignedIn
+                    ? "GOOGLE PLAY: CONNECTED"
+                    : "GOOGLE PLAY: CONNECTING...";
+        }
+    }
+
     private void Refresh()
     {
+        RefreshPlayGames();
+
         ApplyToggle(_soundBg, _soundText, "SOUND", GameSettings.SoundEnabled);
         ApplyToggle(_hapticsBg, _hapticsText, "HAPTICS", GameSettings.HapticsEnabled);
 
