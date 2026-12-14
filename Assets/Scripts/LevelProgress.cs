@@ -4,6 +4,8 @@ public static class LevelProgress
 {
     public const string MaxUnlockedKey = "MaxUnlockedLevel";
     public const string TutorialDoneKey = "TutorialDone";
+    public const int DefaultTotalLevels = 100;
+    private const int StaleBestKeyMargin = 50;
 
     public static bool IsTutorialDone =>
         PlayerPrefs.GetInt(TutorialDoneKey, 0) == 1 || MaxUnlockedLevel > 1;
@@ -37,14 +39,32 @@ public static class LevelProgress
 
     /// <summary>Sonraki level'ı seçer; en yüksek açık level'ı asla düşürmez.</summary>
     public static void CompleteLevel(int level) =>
-        Write(level + 1, Mathf.Max(MaxUnlockedLevel, level + 1));
+        CompleteLevel(level, DefaultTotalLevels);
 
-    public static void ResetAll(int totalLevels = 100)
+    /// <summary>
+    /// Toplam level sayısını bilen sürüm: MaxUnlocked asla totalLevels'ı aşmaz;
+    /// son level bitince CurrentLevel sarma kuralını izler (LevelList.WrapAfterLast ? 1 : total).
+    /// </summary>
+    public static void CompleteLevel(int level, int totalLevels)
+    {
+        totalLevels = Mathf.Max(1, totalLevels);
+        int next = level + 1;
+        if (next > totalLevels)
+        {
+#pragma warning disable CS0162 // WrapAfterLast sabit; dallardan biri erişilemez
+            next = LevelList.WrapAfterLast ? 1 : totalLevels;
+#pragma warning restore CS0162
+        }
+        int max = Mathf.Min(totalLevels, Mathf.Max(MaxUnlockedLevel, level + 1));
+        Write(next, max);
+    }
+
+    public static void ResetAll(int totalLevels = DefaultTotalLevels)
     {
         PlayerPrefs.DeleteKey(TutorialDoneKey);
         PlayerPrefs.DeleteKey(MaxUnlockedKey);
         PlayerPrefs.DeleteKey(GameManager.LevelKey);
-        for (int i = 1; i <= totalLevels; i++)
+        for (int i = 1; i <= totalLevels + StaleBestKeyMargin; i++)
             PlayerPrefs.DeleteKey("Best" + i);
         PlayerPrefs.Save();
     }
