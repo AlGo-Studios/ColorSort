@@ -5,6 +5,8 @@ public static class LevelProgress
     public const string MaxUnlockedKey = "MaxUnlockedLevel";
     public const string TutorialDoneKey = "TutorialDone";
     public const string HintsKey = "HintsLeft";
+    /// <summary>Son kalici ilerleme degisikliginin zamani (UTC ticks, string olarak; PlayerPrefs'te long yok).</summary>
+    public const string SaveStampKey = "ProgressSavedAtUtc";
     public const int StartingHints = 5;
     public const int DefaultTotalLevels = 100;
     private const int StaleBestKeyMargin = 50;
@@ -15,13 +17,32 @@ public static class LevelProgress
     /// <summary>Ipucu hakki degisince (harcama, ekleme, sifirlama) tetiklenir; acik UI sayaci guncellesin diye.</summary>
     public static event System.Action HintsChanged;
 
+    /// <summary>Kalici ilerleme yerelde degisince (damga guncellendikten sonra) tetiklenir; bulut yuklemesi icin.</summary>
+    public static event System.Action ProgressChanged;
+
+    /// <summary>ApplySnapshot kaydi yazdiktan sonra tetiklenir (ProgressChanged tetiklenmez: yukleme dongusu olmasin).</summary>
+    public static event System.Action SnapshotApplied;
+
+    /// <summary>SaveStampKey'deki UTC ticks; yoksa veya okunamazsa 0.</summary>
+    public static long SavedAtUtcTicks
+    {
+        get
+        {
+            string raw = PlayerPrefs.GetString(SaveStampKey, "");
+            return long.TryParse(raw, System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out long ticks) ? ticks : 0L;
+        }
+    }
+
     public static bool TryConsumeHint()
     {
         int left = HintsLeft;
         if (left <= 0) return false;
         PlayerPrefs.SetInt(HintsKey, left - 1);
+        Stamp();
         PlayerPrefs.Save();
         HintsChanged?.Invoke();
+        ProgressChanged?.Invoke();
         return true;
     }
 
@@ -30,8 +51,10 @@ public static class LevelProgress
     {
         if (amount <= 0) return;
         PlayerPrefs.SetInt(HintsKey, HintsLeft + amount);
+        Stamp();
         PlayerPrefs.Save();
         HintsChanged?.Invoke();
+        ProgressChanged?.Invoke();
     }
 
     public static bool IsTutorialDone =>
@@ -40,7 +63,9 @@ public static class LevelProgress
     public static void CompleteTutorial()
     {
         PlayerPrefs.SetInt(TutorialDoneKey, 1);
+        Stamp();
         PlayerPrefs.Save();
+        ProgressChanged?.Invoke();
     }
 
     public static int CurrentLevel =>
@@ -132,14 +157,90 @@ public static class LevelProgress
         PlayerPrefs.DeleteKey(GameManager.LevelKey);
         for (int i = 1; i <= upper; i++)
             PlayerPrefs.DeleteKey("Best" + i);
+        PlayerPrefs.DeleteKey(SaveStampKey);
         PlayerPrefs.Save();
         HintsChanged?.Invoke();
+        ProgressChanged?.Invoke();
     }
 
+    // SelectLevel, CompleteLevel ve (gercekten yazdiginda) Normalize buradan gecer.
     private static void Write(int current, int max)
     {
         PlayerPrefs.SetInt(MaxUnlockedKey, max);
         PlayerPrefs.SetInt(GameManager.LevelKey, current);
+        Stamp();
         PlayerPrefs.Save();
+        ProgressChanged?.Invoke();
+    }
+
+    private static void Stamp() => WriteStamp(System.DateTime.UtcNow.Ticks);
+
+    private static void WriteStamp(long ticks) =>
+        PlayerPrefs.SetString(SaveStampKey, ticks.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
+    /// <summary>Yerel ilerlemenin bulut anlik goruntusu (best dizisi totalLevels uzunlugunda).</summary>
+    public static CloudSaveData ToSnapshot(int totalLevels)
+    {
+        totalLevels = Mathf.Max(1, totalLevels);
+        var best = new int[totalLevels];
+        for (int i = 0; i < totalLevels; i++)
+            best[i] = GetBestMoves(i + 1);
+        return new CloudSaveData
+        {
+            version = CloudSaveData.CurrentVersion,
+            savedAtUtcTicks = SavedAtUtcTicks,
+            maxUnlocked = Mathf.Min(MaxUnlockedLevel, totalLevels),
+            currentLevel = CurrentLevel,
+            best = best,
+            tutorialDone = IsTutorialDone,
+            hintsLeft = HintsLeft,
+        };
+    }
+
+    /// <summary>
+    /// Birlestirilmis anlik goruntuyu yerel kayda yazar (damga = data.savedAtUtcTicks, simdi degil).
+    /// HintsChanged ve SnapshotApplied tetiklenir; ProgressChanged tetiklenmez (yukleme kararini servis verir).
+    /// Damga haric herhangi bir alan degistiyse true doner. data null ise false.
+    /// </summary>
+    public static bool ApplySnapshot(CloudSaveData data, int totalLevels)
+    {
+        if (data == null) return false;
+        totalLevels = Mathf.Max(1, totalLevels);
+        var before = ToSnapshot(totalLevels);
+
+        var d = data.Clone();
+        d.Sanitize();
+        int current = WrapLevel(d.currentLevel, totalLevels);
+        int max = Mathf.Max(Mathf.Clamp(d.maxUnlocked, 1, totalLevels), current);
+
+        PlayerPrefs.SetInt(GameManager.LevelKey, current);
+        PlayerPrefs.SetInt(MaxUnlockedKey, max);
+        for (int i = 0; i < totalLevels; i++)
+        {
+            int value = i < d.best.Length ? d.best[i] : 0;
+            if (value > 0) PlayerPrefs.SetInt("Best" + (i + 1), value);
+            else PlayerPrefs.DeleteKey("Best" + (i + 1));
+        }
+        if (d.tutorialDone) PlayerPrefs.SetInt(TutorialDoneKey, 1);
+        else PlayerPrefs.DeleteKey(TutorialDoneKey);
+        PlayerPrefs.SetInt(HintsKey, d.hintsLeft);
+        WriteStamp(d.savedAtUtcTicks);
+        PlayerPrefs.Save();
+
+        HintsChanged?.Invoke();
+        SnapshotApplied?.Invoke();
+
+        return !SameIgnoringStamp(before, ToSnapshot(totalLevels));
+    }
+
+    private static bool SameIgnoringStamp(CloudSaveData a, CloudSaveData b)
+    {
+        if (a.version != b.version || a.maxUnlocked != b.maxUnlocked || a.currentLevel != b.currentLevel
+            || a.tutorialDone != b.tutorialDone || a.hintsLeft != b.hintsLeft
+            || a.best.Length != b.best.Length)
+            return false;
+        for (int i = 0; i < a.best.Length; i++)
+            if (a.best[i] != b.best[i]) return false;
+        return true;
     }
 }
