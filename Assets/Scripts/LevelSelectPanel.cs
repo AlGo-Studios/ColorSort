@@ -42,6 +42,7 @@ public class LevelSelectPanel : MonoBehaviour
     }
 
     public bool IsOpen => gameObject.activeSelf;
+    public bool IsLoading => isLoading;
 
     public void Close() => gameObject.SetActive(false);
 

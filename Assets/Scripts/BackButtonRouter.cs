@@ -9,7 +9,11 @@ public class BackButtonRouter : MonoBehaviour
     [SerializeField] private MainMenuController _menu;
     [SerializeField] private GameManager _game;
 
-    private int lastHandledFrame = -1;
+    // Statik: sahnede yanlışlıkla iki yönlendirici olsa da tek basış bir kez işlenir.
+    private static int lastHandledFrame = -1;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStatics() => lastHandledFrame = -1;
 
     private void Awake()
     {

@@ -45,6 +45,7 @@ public class GameManager : MonoBehaviour
     private bool hasGameStarted;
     private bool hasGameFinished;
     private bool isPaused;
+    private bool isLeaving; // sahneden ayrılma başladı (PrepareToLeave): Back tuşu yutulur
     private bool canMove;
     private bool canStartClicking;
     private bool tutorialActive;
@@ -635,6 +636,8 @@ public class GameManager : MonoBehaviour
     /// <summary>Android Geri tuşu. true = tuş tüketildi.</summary>
     public bool TryHandleBack()
     {
+        if (isLeaving) return true; // sahne geçişi sürüyor: yeni bir geçiş başlatma
+
         if (_winPanel != null && _winPanel.activeSelf) { ReturnToMenu(); return true; }
         if (_losePanel != null && _losePanel.activeSelf) { ReturnToMenu(); return true; }
         if (_pausePanel != null && _pausePanel.activeSelf) { Resume(); return true; }
@@ -688,6 +691,7 @@ public class GameManager : MonoBehaviour
 
     private void PrepareToLeave()
     {
+        isLeaving = true;
         isPaused = true;
         DOTween.KillAll();
     }

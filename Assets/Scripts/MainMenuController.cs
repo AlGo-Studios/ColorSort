@@ -114,7 +114,8 @@ public class MainMenuController : MonoBehaviour
     /// <summary>Android Geri tuşu. true = tuş tüketildi.</summary>
     public bool TryHandleBack()
     {
-        if (isLoading) return true; // sahne yükleniyor: yut
+        // Sahne yükleniyor (menüden veya level seçme panelinden): yut.
+        if (isLoading || (_levelSelectPanel != null && _levelSelectPanel.IsLoading)) return true;
 
         if (_settingsPanel != null && _settingsPanel.activeSelf)
         {
