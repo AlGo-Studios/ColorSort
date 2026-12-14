@@ -108,3 +108,7 @@ InitTestScene*.unity*
 
 # Visual Studio Code
 .vscode/
+
+# Android imza anahtarlari repoya girmez
+*.keystore
+*.jks
