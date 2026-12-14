@@ -18,6 +18,7 @@ public class SettingsPanelUI : MonoBehaviour
     [SerializeField] private MainMenuController _menuController;
     [SerializeField] private Button _playGamesButton;
     [SerializeField] private TMP_Text _playGamesStatusText;
+    [SerializeField] private Button _privacyButton;
 
     private bool awaitingResetConfirm;
 
@@ -25,12 +26,14 @@ public class SettingsPanelUI : MonoBehaviour
     {
         awaitingResetConfirm = false;
         PlayGamesService.StatusChanged += RefreshPlayGames;
+        AdConsentService.StateChanged += RefreshPrivacy;
         Refresh();
     }
 
     private void OnDisable()
     {
         PlayGamesService.StatusChanged -= RefreshPlayGames;
+        AdConsentService.StateChanged -= RefreshPrivacy;
     }
 
     public void ToggleSound()
@@ -78,6 +81,18 @@ public class SettingsPanelUI : MonoBehaviour
         if (service != null) service.ManualSignIn();
     }
 
+    public void ClickedPrivacyOptions()
+    {
+        AdConsentService.Instance?.ShowPrivacyOptionsForm(RefreshPrivacy);
+    }
+
+    private void RefreshPrivacy()
+    {
+        if (this == null || _privacyButton == null) return;
+        var consent = AdConsentService.Instance;
+        _privacyButton.gameObject.SetActive(consent != null && consent.PrivacyOptionsRequired);
+    }
+
     private void RefreshPlayGames()
     {
         var service = PlayGamesService.Instance;
@@ -101,6 +116,7 @@ public class SettingsPanelUI : MonoBehaviour
     private void Refresh()
     {
         RefreshPlayGames();
+        RefreshPrivacy();
 
         ApplyToggle(_soundBg, _soundText, "SOUND", GameSettings.SoundEnabled);
         ApplyToggle(_hapticsBg, _hapticsText, "HAPTICS", GameSettings.HapticsEnabled);
