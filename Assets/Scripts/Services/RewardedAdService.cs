@@ -38,7 +38,8 @@ public sealed class RewardedAdService : MonoBehaviour
 #if UNITY_EDITOR
             return true;
 #elif UNITY_ANDROID
-            return ad != null && !IsExpired && SafeCanShow();
+            var consent = AdConsentService.Instance;
+            return consent != null && consent.CanRequestAds && ad != null && !IsExpired && SafeCanShow();
 #else
             return false;
 #endif
@@ -59,11 +60,15 @@ public sealed class RewardedAdService : MonoBehaviour
 
     private RewardedAd ad;
     private float loadedAt;
+    private DateTime loadedAtUtc;
     private bool loading;
     private int backoffIndex;
     private Coroutine retryRoutine;
+    private Coroutine expiryRoutine;
 
-    private bool IsExpired => Time.realtimeSinceStartup - loadedAt > ExpirySeconds;
+    private bool IsExpired =>
+        Time.realtimeSinceStartup - loadedAt > ExpirySeconds ||
+        (DateTime.UtcNow - loadedAtUtc).TotalSeconds > ExpirySeconds;
 #endif
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -102,6 +107,11 @@ public sealed class RewardedAdService : MonoBehaviour
     {
         if (Instance != this) return;
         AdConsentService.StateChanged -= OnConsentChanged;
+#if UNITY_ANDROID && !UNITY_EDITOR
+        DestroyAd();
+        StopAllCoroutines();
+        retryRoutine = null;
+#endif
         Instance = null;
     }
 
@@ -123,12 +133,22 @@ public sealed class RewardedAdService : MonoBehaviour
     {
 #if UNITY_ANDROID && !UNITY_EDITOR
         var consent = AdConsentService.Instance;
-        if (consent == null || !consent.AdsInitialized || !consent.CanRequestAds) return;
+        if (consent == null) return;
+        if (!consent.CanRequestAds)
+        {
+            if (!IsShowing)
+            {
+                DestroyAd();
+                StopRetry();
+            }
+            return;
+        }
+        if (!consent.AdsInitialized) return;
         if (IsShowing || loading) return;
         if (RemainingToday <= 0) return;
         if (ad != null)
         {
-            if (!IsExpired) return;
+            if (!IsExpired && SafeCanShow()) return;
             DestroyAd();
         }
         if (retryRoutine != null) return; // geri cekilme bekleniyor
@@ -142,10 +162,18 @@ public sealed class RewardedAdService : MonoBehaviour
     /// </summary>
     public bool TryShow(Action<bool> onFinished)
     {
-        if (!IsReady) return false;
+        if (!IsReady)
+        {
+            EnsureLoaded();
+            NotifyIfChanged();
+            return false;
+        }
         pendingFinish = onFinished ?? (_ => { });
         rewardedThisShow = false;
         IsShowing = true;
+#if UNITY_ANDROID && !UNITY_EDITOR
+        StopExpiryTimer();
+#endif
 
 #if UNITY_EDITOR
         NotifyIfChanged();
@@ -158,7 +186,7 @@ public sealed class RewardedAdService : MonoBehaviour
             shown.OnAdFullScreenContentClosed += () => FinishShow(shown);
             shown.OnAdFullScreenContentFailed += error =>
             {
-                Debug.LogWarning(LogTag + "Reklam gosterilemedi: " + error.GetMessage());
+                Debug.LogWarning(LogTag + "Reklam gosterilemedi: " + (error != null ? error.GetMessage() : "bilinmeyen hata"));
                 FinishShow(shown);
             };
             NotifyIfChanged();
@@ -180,9 +208,10 @@ public sealed class RewardedAdService : MonoBehaviour
 
     private void GrantReward()
     {
-        rewardedThisShow = true;
+        if (rewardedThisShow) return;
         if (limit.TryRecord(DateTime.Now))
         {
+            rewardedThisShow = true;
             PlayerPrefs.SetInt(DayPrefKey, limit.DayKey);
             PlayerPrefs.SetInt(CountPrefKey, limit.Count);
             PlayerPrefs.Save();
@@ -208,8 +237,8 @@ public sealed class RewardedAdService : MonoBehaviour
     private IEnumerator SimulateShow()
     {
         yield return new WaitForSecondsRealtime(0.5f);
-        GrantReward();
-        CompleteShow();
+        try { GrantReward(); }
+        finally { CompleteShow(); }
     }
 #endif
 
@@ -237,6 +266,7 @@ public sealed class RewardedAdService : MonoBehaviour
 
     private void DestroyAd()
     {
+        StopExpiryTimer();
         if (ad == null) return;
         try { ad.Destroy(); } catch (Exception) { }
         ad = null;
@@ -257,6 +287,18 @@ public sealed class RewardedAdService : MonoBehaviour
             RewardedAd.Load(unitId, new AdRequest(), (loaded, error) =>
             {
                 loading = false;
+                if (this == null || Instance != this)
+                {
+                    if (loaded != null) { try { loaded.Destroy(); } catch (Exception) { } }
+                    return;
+                }
+                var c = AdConsentService.Instance;
+                if (c == null || !c.CanRequestAds)
+                {
+                    if (loaded != null) { try { loaded.Destroy(); } catch (Exception) { } }
+                    NotifyIfChanged();
+                    return;
+                }
                 if (error != null || loaded == null)
                 {
                     Debug.LogWarning(LogTag + "Reklam yuklenemedi: " + (error != null ? error.GetMessage() : "bos yanit"));
@@ -267,7 +309,10 @@ public sealed class RewardedAdService : MonoBehaviour
                 DestroyAd();
                 ad = loaded;
                 loadedAt = Time.realtimeSinceStartup;
+                loadedAtUtc = DateTime.UtcNow;
                 backoffIndex = 0;
+                StopExpiryTimer();
+                expiryRoutine = StartCoroutine(ExpireAfter());
                 NotifyIfChanged();
             });
         }
@@ -287,6 +332,30 @@ public sealed class RewardedAdService : MonoBehaviour
         retryRoutine = StartCoroutine(RetryAfter(delay));
     }
 
+    private void StopRetry()
+    {
+        if (retryRoutine == null) return;
+        StopCoroutine(retryRoutine);
+        retryRoutine = null;
+    }
+
+    private void StopExpiryTimer()
+    {
+        if (expiryRoutine == null) return;
+        StopCoroutine(expiryRoutine);
+        expiryRoutine = null;
+    }
+
+    private IEnumerator ExpireAfter()
+    {
+        yield return new WaitForSecondsRealtime(ExpirySeconds);
+        expiryRoutine = null;
+        if (IsShowing) yield break;
+        DestroyAd();
+        NotifyIfChanged();
+        EnsureLoaded();
+    }
+
     private IEnumerator RetryAfter(float seconds)
     {
         yield return new WaitForSecondsRealtime(seconds);
@@ -303,6 +372,7 @@ public sealed class RewardedAdService : MonoBehaviour
         lastRemaining = remaining;
         lastReady = ready;
         lastShowing = IsShowing;
-        StateChanged?.Invoke();
+        try { StateChanged?.Invoke(); }
+        catch (Exception e) { Debug.LogException(e); }
     }
 }

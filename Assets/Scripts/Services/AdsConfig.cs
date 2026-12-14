@@ -56,19 +56,29 @@ public sealed class AdsConfig : ScriptableObject
 
     private static bool IsValidAppId(string id)
     {
-        return !string.IsNullOrEmpty(id) && id.StartsWith(IdPrefix, System.StringComparison.Ordinal)
-            && id.Contains("~") && !IsTestId(id);
+        return IsValidId(id, '~');
     }
 
     private static bool IsValidUnitId(string id)
     {
-        return !string.IsNullOrEmpty(id) && id.StartsWith(IdPrefix, System.StringComparison.Ordinal)
-            && id.Contains("/") && !IsTestId(id);
+        return IsValidId(id, '/');
+    }
+
+    private static bool IsValidId(string id, char separator)
+    {
+        if (string.IsNullOrEmpty(id)) return false;
+        if (!id.StartsWith(IdPrefix, System.StringComparison.Ordinal)) return false;
+        if (IsTestId(id)) return false;
+        for (int i = 0; i < id.Length; i++)
+            if (char.IsWhiteSpace(id[i])) return false;
+        int sep = id.IndexOf(separator);
+        return sep > 0 && sep < id.Length - 1 && sep > IdPrefix.Length - 1 && id.IndexOf(separator, sep + 1) < 0;
     }
 
     public string AndroidAppIdFor(bool developmentBuild)
     {
-        return developmentBuild ? TestAndroidAppId : releaseAndroidAppId;
+        if (developmentBuild) return TestAndroidAppId;
+        return IsValidAppId(releaseAndroidAppId) ? releaseAndroidAppId : "";
     }
 
     /// <summary>

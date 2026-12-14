@@ -63,7 +63,8 @@ public sealed class AdConsentService : MonoBehaviour
 
     private void RaiseChanged()
     {
-        StateChanged?.Invoke();
+        try { StateChanged?.Invoke(); }
+        catch (Exception e) { Debug.LogException(e); }
     }
 
     public void ShowPrivacyOptionsForm(Action onClosed = null)
@@ -161,6 +162,7 @@ public sealed class AdConsentService : MonoBehaviour
         catch (Exception e)
         {
             Debug.LogWarning(LogTag + "Riza durumu okunamadi: " + e);
+            return;
         }
         if (can == CanRequestAds && required == PrivacyOptionsRequired) return;
         CanRequestAds = can;
