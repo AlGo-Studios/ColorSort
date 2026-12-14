@@ -446,7 +446,7 @@ public static class ColorSortGenerator
     // ---------------------------------------------------------------- kilitler
 
     /// <summary>
-    /// Kilit sayıları. Denklemli boyutlarda (5x5+):
+    /// Kilit sayıları. Denklemli boyutlarda (UseEquation = true; varsayılan 6x6+):
     /// A = N² − P, F = round(A·(s + (1−s)·t)), E = A − F, C = round(E·k),
     /// K = E − C (maksimuma ve çift sayıya indirilir, artan C'ye). Diğerlerinde: P + eski kritik sayısı.
     /// Tek sayı kuralı (en son): C tekse son kritik kilit köşe yakınına (K + 1); kapasite doluysa serbest (F + 1).
@@ -523,6 +523,12 @@ public static class ColorSortGenerator
         var cells = new List<Vector2Int>();
         if (size < 2 || rule.Pattern == GeneratorSettings.FixedLockPattern.None) return cells;
         int last = size - 1;
+        if (rule.Pattern == GeneratorSettings.FixedLockPattern.DiagonalCorners)
+        {
+            cells.Add(new Vector2Int(last, 0)); // görsel sol üst (row = size - 1, col = 0)
+            cells.Add(new Vector2Int(0, last)); // görsel sağ alt (row = 0, col = size - 1)
+            return cells;
+        }
         cells.Add(new Vector2Int(0, 0));
         cells.Add(new Vector2Int(0, last));
         cells.Add(new Vector2Int(last, 0));
@@ -562,16 +568,19 @@ public static class ColorSortGenerator
     }
 
     /// <summary>Desen + kritik kilitler. Vector2Int(row, col), sıralı.</summary>
-    private static List<Vector2Int> PickLockedCells(Level l, int levelNumber, GeneratorSettings s)
+    public static List<Vector2Int> PickLockedCells(int size, int levelNumber, GeneratorSettings s)
     {
         LockPlan plan = GetLockPlan(levelNumber, s);
-        var locked = PatternCells(l.Row, levelNumber, s);
-        if (plan.Critical > 0) AddCriticalCells(l.Row, locked, plan.Critical);
+        var locked = PatternCells(size, levelNumber, s);
+        if (plan.Critical > 0) AddCriticalCells(size, locked, plan.Critical);
 
         var result = new List<Vector2Int>(locked);
         result.Sort((a, b) => a.x != b.x ? a.x.CompareTo(b.x) : a.y.CompareTo(b.y));
         return result;
     }
+
+    private static List<Vector2Int> PickLockedCells(Level l, int levelNumber, GeneratorSettings s)
+        => PickLockedCells(l.Row, levelNumber, s);
 
     /// <summary>
     /// Çiftler halinde: 180° simetrik eşi de serbest olan hücreler arasından mevcut kilitlere en uzak olanı (en yakın kilide
