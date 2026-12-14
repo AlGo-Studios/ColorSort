@@ -104,6 +104,7 @@ public static class GeneratorSelfTest
 
             var plan = ColorSortGenerator.GetLockPlan(num, settings);
             CheckLocks(a, num, settings, plan, errors);
+            CheckSavedAssetLocks(saved, num, settings, plan, errors);
             CheckOrientationRules(a, num, info, settings, errors);
             int adjacent = CountAdjacentCritical(a, num, settings, warnings);
             if (adjacent > 0) adjacentLevels++;
@@ -171,6 +172,7 @@ public static class GeneratorSelfTest
         }
 
         CheckDefaultSpec(errors);
+        if (!tempSettings) CheckSettingsAssetLockRules(settings, errors);
 
         // Ardışık level çeşitliliği: ton farkı ve yönelim tekrarı (3x3 yönelimi kural gereği sabit, hariç).
         var diversity = new List<string>();
@@ -563,12 +565,12 @@ public static class GeneratorSelfTest
             for (int lv = bands[i, 1]; lv <= bands[i, 2]; lv++)
                 if (d.GetSize(lv) != bands[i, 0]) errors.Add($"Spec: L{lv} boyutu {d.GetSize(lv)} != {bands[i, 0]}.");
 
-        // level, P, K, C, F
+        // level, sabit, köşe yakını, kritik, serbest
         int[,] spec =
         {
             { 1, 0, 0, 0, 9 },   { 5, 0, 0, 0, 9 },
             { 6, 4, 0, 2, 10 },  { 10, 4, 0, 0, 12 }, { 20, 4, 0, 0, 12 },
-            { 21, 5, 3, 2, 15 }, { 32, 5, 3, 0, 17 }, { 33, 5, 0, 2, 18 }, { 38, 5, 1, 0, 19 }, { 45, 5, 0, 0, 20 },
+            { 21, 2, 0, 0, 23 }, { 45, 2, 0, 0, 23 },
             { 46, 4, 4, 4, 24 }, { 65, 4, 0, 0, 32 },
             { 66, 5, 7, 4, 33 }, { 85, 5, 0, 0, 44 },
             { 86, 6, 8, 6, 44 }, { 100, 6, 0, 0, 58 },
@@ -578,17 +580,88 @@ public static class GeneratorSelfTest
             int lv = spec[i, 0];
             var p = ColorSortGenerator.GetLockPlan(lv, d);
             if (p.Fixed != spec[i, 1] || p.CornerNeighbors != spec[i, 2] || p.Critical != spec[i, 3] || p.Free != spec[i, 4])
-                errors.Add($"Spec L{lv}: P{p.Fixed} K{p.CornerNeighbors} C{p.Critical} F{p.Free} != " +
-                           $"P{spec[i, 1]} K{spec[i, 2]} C{spec[i, 3]} F{spec[i, 4]}.");
+                errors.Add($"Spec L{lv}: sabit {p.Fixed} köşe yakını {p.CornerNeighbors} kritik {p.Critical} serbest {p.Free} != " +
+                           $"sabit {spec[i, 1]} köşe yakını {spec[i, 2]} kritik {spec[i, 3]} serbest {spec[i, 4]}.");
+        }
+
+        // Her 5x5 level (L21–L45): sabit 2, köşe yakını 0, kritik 0, serbest 23; yalnızca (4,0) ve (0,4) kilitli.
+        var topLeft5 = new Vector2Int(4, 0);
+        var bottomRight5 = new Vector2Int(0, 4);
+        var bottomLeft5 = new Vector2Int(0, 0);
+        var topRight5 = new Vector2Int(4, 4);
+        var center5 = new Vector2Int(2, 2);
+        for (int lv = 21; lv <= 45; lv++)
+        {
+            var plan5 = ColorSortGenerator.GetLockPlan(lv, d);
+            if (plan5.Fixed != 2 || plan5.CornerNeighbors != 0 || plan5.Critical != 0 || plan5.Free != 23)
+                errors.Add($"Spec 5x5 L{lv}: sabit {plan5.Fixed}, köşe yakını {plan5.CornerNeighbors}, kritik {plan5.Critical}, serbest {plan5.Free} != sabit 2, köşe yakını 0, kritik 0, serbest 23.");
+
+            var locked5 = ColorSortGenerator.PickLockedCells(5, lv, d);
+            if (locked5.Count != 2 || !locked5.Contains(topLeft5) || !locked5.Contains(bottomRight5)
+                || locked5.Contains(bottomLeft5) || locked5.Contains(topRight5) || locked5.Contains(center5))
+                errors.Add($"Spec 5x5 L{lv}: yalnızca (4,0) ve (0,4) kilitli olmalı; (0,0), (4,4) ve orta (2,2) kilitli olmamalı. Bulunan=[{string.Join(", ", locked5)}].");
         }
 
         var p8 = ColorSortGenerator.PatternCells(8, 100, d);
         if (!p8.Contains(new Vector2Int(3, 3)) || !p8.Contains(new Vector2Int(4, 4)) ||
             p8.Contains(new Vector2Int(3, 4)) || p8.Contains(new Vector2Int(4, 3)))
             errors.Add("Spec 8x8: orta çapraz (3,3)+(4,4) olmalı.");
-        if (!ColorSortGenerator.PatternCells(5, 45, d).Contains(new Vector2Int(2, 2))) errors.Add("Spec 5x5: orta hücre yok.");
         if (!ColorSortGenerator.PatternCells(7, 85, d).Contains(new Vector2Int(3, 3))) errors.Add("Spec 7x7: orta hücre yok.");
         Object.DestroyImmediate(d);
+    }
+
+    /// <summary>Diskteki Level_*.asset dosyasının boyut ve LockedCells listesi güncel kilit planı (GetLockPlan / PickLockedCells) ile birebir uyuşuyor mu.</summary>
+    private static void CheckSavedAssetLocks(Level saved, int num, GeneratorSettings s, ColorSortGenerator.LockPlan plan, List<string> errors)
+    {
+        if (saved == null) return;
+        if (saved.Row != plan.Size || saved.Col != plan.Size)
+        {
+            errors.Add($"Disk asset Level_{num:D3}: boyut {saved.Row}x{saved.Col} != beklenen {plan.Size}x{plan.Size}.");
+            return;
+        }
+        var expected = ColorSortGenerator.PickLockedCells(plan.Size, num, s);
+        if (saved.LockedCells == null)
+        {
+            errors.Add($"Disk asset Level_{num:D3}: LockedCells null (beklenen {expected.Count} kilit).");
+            return;
+        }
+        bool match = saved.LockedCells.Count == expected.Count;
+        if (match)
+        {
+            for (int k = 0; k < expected.Count; k++)
+            {
+                if (saved.LockedCells[k] != expected[k]) { match = false; break; }
+            }
+        }
+        if (!match)
+        {
+            errors.Add(
+                $"Disk asset Level_{num:D3}: LockedCells ({saved.LockedCells.Count}) güncel kilit planıyla ({expected.Count}) uyuşmuyor. " +
+                $"Asset=[{string.Join(", ", saved.LockedCells)}], Beklenen=[{string.Join(", ", expected)}].");
+        }
+    }
+
+    /// <summary>Diskteki GeneratorSettings.asset kilit kurallarının güncel kod varsayılanlarıyla uyuştuğunu doğrular.</summary>
+    private static void CheckSettingsAssetLockRules(GeneratorSettings assetSettings, List<string> errors)
+    {
+        var defaults = ScriptableObject.CreateInstance<GeneratorSettings>();
+        foreach (var expectedRule in defaults.LockRules)
+        {
+            var actualRule = assetSettings.GetLockRule(expectedRule.Size);
+            if (actualRule.Pattern != expectedRule.Pattern
+                || actualRule.NeighborKind != expectedRule.NeighborKind
+                || actualRule.MaxCornerNeighbors != expectedRule.MaxCornerNeighbors
+                || actualRule.UseEquation != expectedRule.UseEquation
+                || actualRule.CriticalStart != expectedRule.CriticalStart
+                || actualRule.CriticalEnd != expectedRule.CriticalEnd)
+            {
+                errors.Add(
+                    $"GeneratorSettings.asset boyut {expectedRule.Size}x{expectedRule.Size} kilit kuralı güncel varsayılanla uyuşmuyor " +
+                    $"(asset: {actualRule.Pattern}, köşe yakını üst sınırı {actualRule.MaxCornerNeighbors}, denklem {actualRule.UseEquation}, kritik {actualRule.CriticalStart}->{actualRule.CriticalEnd}; " +
+                    $"beklenen: {expectedRule.Pattern}, köşe yakını üst sınırı {expectedRule.MaxCornerNeighbors}, denklem {expectedRule.UseEquation}, kritik {expectedRule.CriticalStart}->{expectedRule.CriticalEnd}).");
+            }
+        }
+        Object.DestroyImmediate(defaults);
     }
 
     private static bool Same(Level a, Level b)
