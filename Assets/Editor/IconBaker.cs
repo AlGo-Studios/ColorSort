@@ -21,10 +21,11 @@ public static class IconBaker
         Bake("IconBulb", Bulb);
         Bake("IconGear", Gear);
         Bake("IconCircle", p => Circle(p, Vector2.zero, 126f));
+        Bake("IconPlay", Play);
         AssetDatabase.Refresh();
-        foreach (var name in new[] { "IconBulb", "IconGear", "IconCircle" })
+        foreach (var name in new[] { "IconBulb", "IconGear", "IconCircle", "IconPlay" })
             ConfigureImporter($"{Folder}/{name}.png");
-        Debug.Log("[IconBaker] IconBulb, IconGear, IconCircle üretildi: " + Folder);
+        Debug.Log("[IconBaker] IconBulb, IconGear, IconCircle, IconPlay üretildi: " + Folder);
     }
 
     // ---- Şekiller (piksel uzayı, merkez 0,0, y yukarı; negatif = içeride) ----
@@ -58,7 +59,29 @@ public static class IconBaker
         return Mathf.Max(d, -Circle(p, Vector2.zero, 34f));
     }
 
+    // Oynat (reklam) üçgeni: sağa bakan, köşeleri yuvarlatılmış; ağırlık merkezi ortada.
+    private static float Play(Vector2 p)
+    {
+        const float round = 16f;
+        p.x += 8f; // görsel denge: ağırlık merkezini ortala
+        return Triangle(p, new Vector2(84f, 0f), new Vector2(-50f, 88f), new Vector2(-50f, -88f)) - round;
+    }
+
     // ---- SDF yardımcıları ----
+
+    // İşaretli üçgen uzaklığı (içeride negatif).
+    private static float Triangle(Vector2 p, Vector2 a, Vector2 b, Vector2 c)
+    {
+        Vector2 e0 = b - a, e1 = c - b, e2 = a - c;
+        Vector2 v0 = p - a, v1 = p - b, v2 = p - c;
+        Vector2 pq0 = v0 - e0 * Mathf.Clamp01(Vector2.Dot(v0, e0) / Vector2.Dot(e0, e0));
+        Vector2 pq1 = v1 - e1 * Mathf.Clamp01(Vector2.Dot(v1, e1) / Vector2.Dot(e1, e1));
+        Vector2 pq2 = v2 - e2 * Mathf.Clamp01(Vector2.Dot(v2, e2) / Vector2.Dot(e2, e2));
+        float s = Mathf.Sign(e0.x * e2.y - e0.y * e2.x);
+        float dx = Mathf.Min(Mathf.Min(pq0.sqrMagnitude, pq1.sqrMagnitude), pq2.sqrMagnitude);
+        float dy = Mathf.Min(Mathf.Min(s * (v0.x * e0.y - v0.y * e0.x), s * (v1.x * e1.y - v1.y * e1.x)), s * (v2.x * e2.y - v2.y * e2.x));
+        return -Mathf.Sqrt(dx) * Mathf.Sign(dy);
+    }
 
     private static float Circle(Vector2 p, Vector2 c, float r) => (p - c).magnitude - r;
 

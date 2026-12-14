@@ -311,6 +311,7 @@ public sealed class RewardedAdService : MonoBehaviour
                 loadedAt = Time.realtimeSinceStartup;
                 loadedAtUtc = DateTime.UtcNow;
                 backoffIndex = 0;
+                if (Debug.isDebugBuild) Debug.Log(LogTag + "Odullu reklam yuklendi.");
                 StopExpiryTimer();
                 expiryRoutine = StartCoroutine(ExpireAfter());
                 NotifyIfChanged();

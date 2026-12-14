@@ -96,7 +96,15 @@ public sealed class AdConsentService : MonoBehaviour
         try
         {
             // UMP dahil tum SDK geri cagrilari ana thread'de.
+            // v11.7.0'da obsolete isaretli ama islevsel (kaldirilmadi). Ileride
+            // MobileAdsEventExecutor.ExecuteInUpdate() yoluna gecilecek.
+#pragma warning disable CS0618
             MobileAds.RaiseAdEventsOnUnityMainThread = true;
+#pragma warning restore CS0618
+            // Bayrak acikken UMP geri cagrilari ana thread kuyruguna duser; kuyrugu isleyen
+            // nesne normalde MobileAds.Initialize icinde kurulur. Initialize UMP'den SONRA
+            // cagrildigi icin kuyrugu burada, UMP cagrilarindan once kuruyoruz (cihazda dogrulandi).
+            GoogleMobileAds.Common.MobileAdsEventExecutor.Initialize();
 
             // Onceki oturumdan riza varsa hemen baslatilabilir (Google onerisi).
             if (ConsentInformation.CanRequestAds()) RefreshStateAndInitialize();
