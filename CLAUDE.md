@@ -25,6 +25,8 @@ Unity 6000.6.7f1 bulmaca oyunu. Bağlayıcı kurallar: `Docs/genel-kurallar.md` 
 - Prompt'ta istenen JSON biçimini açıkça şablonla ver. Gerekirse `--json-schema` kullan.
 - Tüm `Assets/Scripts` taraması `gemini-4-carbon-low` ile yaklaşık 165 sn sürdü; bu yüzden tarama sınırı 300 sn. Daha geniş taramaları böl.
 - Efor ayrıca `--effort` ile de verilebilir. Bu projede efor model adıyla seçilir (`-low/-medium/-high/-xhigh`).
+- Prompt'u kabukta tek tırnak içinde verme: Türkçe ek kesmeleri (`level'ı`) tırnağı kapatır ve `agy` hiç çalışmaz (`parse error`). Prompt'u heredoc ile bir dosyaya yaz, `-p "$(cat dosya)"` ile ver.
+- Zaman aşımında (`status: "ERROR"`, `DEADLINE_EXCEEDED`, boş `response`) baştan başlatma. Aynı konuşmayı `--conversation <conversation_id>` ile sürdür ve "Yeni dosya okuma, yalnızca JSON döndür" de. 2026-12-14'te neon-high kod review'ü 480 sn'yi aştı, sürdürülünce sonuç verdi.
 
 ## İzolasyon (Unity'ye özgü)
 - Her yazma ajanı ayrı worktree kullanır: `git worktree add ../ColorSort-wt/<görev> -b agent/<görev>`. Proje klasörünün içinde (özellikle `Assets/` altında) worktree açılmaz.
@@ -38,4 +40,7 @@ Unity 6000.6.7f1 bulmaca oyunu. Bağlayıcı kurallar: `Docs/genel-kurallar.md` 
 - Her merge'den sonra Unity MCP `GetConsoleLogs` ile 0 derleme hatası beklenir. Generator'a dokunulduysa `GeneratorSelfTest` çalıştırılır ve sonuç `Docs/selftest_v2_son.md` dosyasına yazılır.
 - Test ve review ajanına beklenen değer verilmez. Ajan yalnızca okuduğunu raporlar, okuyamadığını "kontrol edilemedi" diye yazar, kısaltma kullanmaz. Doğrulama ajanlarına kayıt/reset araçları yasaktır; iş bitince `git status` ile kontrol edilir.
 - Alata font asset'indeki dinamik atlas diff'leri geri alınmaz, commit'e girer.
+- Unity MCP `RunCommand` içinde `System.Reflection` yasaktır. Private alanlara `SerializedObject(...).FindProperty(...)` ile ulaş; serileştirilmemiş alanları sahnede görünen nesnelerden (aktif nesneler, sibling sırası) çıkar. Eskimiş `FindFirstObjectByType` yerine `FindAnyObjectByType` kullan.
+- Unity Editor arka plandayken Play döngüsü ilerlemez (`Time.frameCount` takılı kalır, `Start` çalışmaz). Doğrudan metot çağrıları (ör. menü tuşları) test edilebilir, ama sahne yükleme sonrası oyun içi kontrol yapılamaz. Bunu "kontrol edilemedi" diye raporla ve kullanıcıdan Unity'ye odaklanıp elle oynamasını iste.
+- Player script derlemesi build almadan `PlayerBuildInterface.CompilePlayerScripts` ile Android, iOS ve WebGL için ayrı ayrı kontrol edilebilir (platform `#if` blokları için).
 - Commit ve push yalnızca kullanıcı onayıyla yapılır.

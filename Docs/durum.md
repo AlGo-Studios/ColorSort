@@ -1,6 +1,6 @@
 # ColorSort — Güncel Durum
 
-Son güncelleme: 13 Aralık 2026 · Ayrıntılı teknik kaynak: `Docs/LevelGenerator.md` · Genel kurallar: `Docs/genel-kurallar.md`
+Son güncelleme: 14 Aralık 2026 · Ayrıntılı teknik kaynak: `Docs/LevelGenerator.md` · Genel kurallar: `Docs/genel-kurallar.md`
 
 ## Oyun
 - 2D renk gradyanı bulmacası. Level açılınca grid **çözülmüş** halde görünür, **Play** ile kilitsiz hücreler karışır, oyuncu sürükle-bırak ile iki hücrenin yerini değiştirerek gradyanı yeniden kurar.
@@ -9,6 +9,17 @@ Son güncelleme: 13 Aralık 2026 · Ayrıntılı teknik kaynak: `Docs/LevelGener
 - Kod: `GameManager.cs`, `Cell.cs`, `Level.cs` (ScriptableObject), `LevelList.cs`, `SafeArea.cs`, `Oklab.cs`, `Scripts/Generator/`.
 
 ## ▶ Buradan devam (Gerçek Cihaz Testi & Mağaza Hazırlığı)
+- **İlk paralel dalga (14.12.2026) merge edildi; manuel test bekliyor.** Unity MCP ile yapılanlar: editör derlemesi temiz; Android, iOS ve WebGL için player script'leri derlendi; `HapticBridge.mm` yalnızca iOS'a atandı; ilerleme mantığı 6 senaryoda doğrulandı; menü ve level seçme ekranı Play modunda doğrulandı. Unity arka planda olduğu için oyun sahnesi çalıştırılamadı.
+- **Manuel test listesi:**
+  - [ ] **Oyun sahnesi (editörde, Unity odaktayken):** bir level oyna. Sürükle-bırak, takas, hamle sayısı, kazanma ekranı tuşları (`NEXT LEVEL`, `REPLAY`, `MAIN MENU`), duraklat paneli.
+  - [ ] **Öğretici:** ilk açılışta `TUT` ve Level 1 akışı; öğreticide yanlış takas.
+  - [ ] **Arayüz yalıtımı:** grid'in üstüne gelen bir tuşa (duraklat vb.) basınca alttaki hücre seçilmemeli.
+  - [ ] **Level seçme kaydırması:** ilerleme L40 civarındayken panel 5×5 sekmesinde açılıp L40'ı görünür/ortalı göstermeli; tek koyu kart L40 olmalı. (L30 testinde liste en üstte kaldı; ikinci satır için doğru olabilir, gözle bakılmadı.)
+  - [ ] **L100 sonrası:** `Tools/ColorSort/Unlock All Levels` → L100'ü bitir → menüde `CONTINUE · 1`, sonra L1 bitince `CONTINUE · 2`.
+  - [ ] **Android titreşim izni:** ilk Android build'inde üretilen manifest'te `android.permission.VIBRATE` olmalı. İzin yoksa titreşim sessizce kapanır (hata görünmez). Yoksa Custom Main Manifest ile izin açıkça eklenmeli.
+  - [ ] **Android cihaz:** hafif titreşim (API ≥ 26 ve < 26), çoklu dokunmada ikinci parmağın sürüklemeyi bozmaması, sürükleme sırasında bildirim çekmecesi / uygulamadan çıkış → hamle sayılmamalı.
+  - [ ] **iOS cihaz:** `HapticBridge.mm` Xcode'da derlenmeli, hafif titreşim hissedilmeli.
+  - [ ] **Ses:** kazanma akorunda çıtırtı olmamalı; ses kapalıyken diğer işlevler çalışmalı.
 - **Paket 4+ (UI Yenileme & İnteraktif Öğretici) tamamlandı:**
   - `Menu.unity`: "Warm Gallery Paper" (`#F6F2EB` / `#FCF9F4` / `#1C1B18` / `#DDD5C7`) tasarımı, üst bar `?` (`HelpPanel` menüye taşındı) ve `Settings`, canlı 3×3 hero renk matı, `PLAY` + çerçeveli `LEVELS (N / 100)` satırı.
   - `LevelSelectPanel` & `LevelSelectItem`: `_levelList` / `_itemPrefab` referans hatası düzeltildi; 3×3–8×8 boyut sekmeleri ve her boyuta özel renk ayrımı + `AccentBar` + `scrollSensitivity = 45` + `Scrollbar` eklendi.
@@ -31,7 +42,7 @@ Kural: renk/level tarafında artık ince ayar yapılmaz; yalnızca oyunu bozan s
 5. ✅ **Level bitiş (Kazanma) ekranı** (`Gameplay.unity` içinde `WinPanel` — `MOVES`, `BEST`, `NEXT LEVEL`, `REPLAY`, `MAIN MENU`).
 6. ✅ **L1 öğretici ipucu** (`Gameplay.unity` içinde `TutorialHint` — L1'de ilk hamleye kadar sürükle-bırak yönlendirmesi).
 7. ✅ **Ayarlar & ses/titreşim geri bildirimi** (`GameSettings.cs`, `SettingsPanelUI.cs`, `SoundFeedback.cs` — `SOUND: ON/OFF`, `HAPTICS: ON/OFF`).
-8. Gerçek cihaz testi: dokunma girdisi, ekran oranları (iPad, 9:16, çentikli), performans. ← sıradaki
+8. Gerçek cihaz testi: dokunma girdisi, ekran oranları (iPad, 9:16, çentikli), performans. ← sıradaki. Dokunma girdisi kod tarafında sağlamlaştırıldı (14.12.2026: tek parmak, arayüz yalıtımı, pause/iptal); cihazda doğrulanmadı.
 
 **C. Mağazaya hazırlık**
 10. Şirket adı, package name, bundle ID (sonradan değişmez). Keystore (Batuhan, git dışı).
@@ -47,7 +58,7 @@ Kural: renk/level tarafında artık ince ayar yapılmaz; yalnızca oyunu bozan s
 - ~~DOTween `SetLink` uyarısı~~ → ✅ **Eklendi (Paket 1).**
 - Teşhis sütunu düzeltmesi; `overview_after.png` (isteğe bağlı).
 - `GeneratorSettings.asset`'e v2 alanlarını yazmak (şu an varsayılanlar koddan).
-- L100 sonrası ne olacak (şu an başa dönüyor).
+- L100 sonrası ne olacak — ürün kararı bekliyor. Geçici başa dönme sürüyor (`LevelList.WrapAfterLast`, tek yer `LevelProgress.WrapLevel`); 101'e taşma ve `Best101` kalıntısı 14.12.2026'da düzeltildi.
 - Genel (çok oyunlu) level generator altyapısı → `level-generator/genel-taslak.md`.
 
 ## Tamamlananlar
@@ -64,6 +75,7 @@ Kural: renk/level tarafında artık ince ayar yapılmaz; yalnızca oyunu bozan s
 - Bant başı: 5×5 L21 **P5 K3 C2 F15** · 7×7 L66 **P5 K7 C4 F33**. **4×4:** kritik `round(lerp(2, 0, t))`, köşe yakını yok; L10–16 C0.
 - En az 2 serbest hücre. Shuffle rastgele. Best skoru level numarasına göre. Arka plan açık nötr (seed'e göre hafif ton).
 - Seed: hash(baseSeed, levelIndex, RerollOffset). Save: Level_001..100 (`Assets/Levels`), GUID korunur. RerollOffset: yalnızca L87 = 9.
+- **CONTINUE ve level seçmedeki koyu kart** tek kaynaktan gelir: `LevelProgress.GetContinueLevel` = en yüksek açık level; son level de tamamlanmışsa (sarma sonrası) `CurrentLevel`. (14.12.2026 kararı)
 - **Fallback level:** `Assets/Data/DefaultLevel.asset` — `GameManager._currentlevelData`, sadece `GetLevel(n)` null dönerse.
 
 ## Renk sistemi v2 — son hali (kapandı)
@@ -79,12 +91,13 @@ Kural: renk/level tarafında artık ince ayar yapılmaz; yalnızca oyunu bozan s
 - Görsel inceleme: palet canlı ve çeşitli; zeytin/haki tonlar (ör. L58) biraz donuk ama kabul.
 
 ## Açık sorunlar
-- Next ile sahne yeniden yüklenince DOTween uyarısı (`SetLink` yok).
 - Oyuncu oynarken doğru hücreyi göremiyor; tasarım kararı bekliyor.
 
 ## Değişiklik günlüğü
 Yeni satır en üste. Biçim: `tarih · ne oldu · (kaynak)`.
 
+- 14.12.2026 · **İlk paralel dalga (A + B + C) merge edildi** (`8be4da3`, `861be70`, `8ed5c7d`, `0d78b88`, `aad2148`). A (Claude Sonnet): dokunmada tek parmak, arayüz üstünde hücre seçilmemesi, pause/odak kaybı/iptal edilen dokunmada sürükleme hamle sayılmadan geri alınır; `Cell.cs` tween'lerine `SetLink` + eski tween `Kill`; L100 → 101 taşması, `ResetAll` kalıntısı ve eski kayıt normalizasyonu. B (`agy` neon-medium): level seçmede 25 kartlık havuz, mevcut level sekmesi ve kaydırma, tek koyu kart, Play çift tıklama koruması, Ayarlar/Yardım paneli kapatır. C (`agy` neon-medium): Android JNI (18 ms) ve iOS `HapticBridge.mm` hafif titreşim, kazanma akoru çıtırtısı, ses kapalıyken kaynak oluşturulmaz. Çapraz review: A → `agy` neon-high, B + C → Claude Sonnet; CONTINUE hedefi kullanıcı kararıyla `GetContinueLevel`'a bağlandı. (Claude Code orkestratör + Claude alt-ajanları + Antigravity)
+- 14.12.2026 · `CLAUDE.md` eklendi: çoklu-ajan düzeni, model matrisi, Unity izolasyon kuralları (`af34483`). (Claude Code)
 - 13.12.2026 · **Ayrı Öğretici Level (`TUT`) + Tıklayan El İmleci:** İlk açılışta Level 1 öncesi tek takaslı özel öğretici (`TutorialDone` anahtarı; bitince `TUTORIAL COMPLETE` → Level 1), küçültülmüş hedef halkaları (`0.26f`) ve özel çizilmiş tıklayan el sprite'ı (`Assets/Sprites/TutorialHand.png`) eklendi; ipucu yazısı sadeleştirildi. (Antigravity + Unity MCP)
 - 13.12.2026 · **Levels düzeltmesi + Boyut Sekmeleri + Sıfırlama araçları:** `LevelSelectPanel` içindeki null `_levelList`/`_itemPrefab` referansı düzeltildi; 3×3–8×8 ayrı renkli boyut sekmeleri eklendi; `ProgressDebugTools.cs` (`Tools/ColorSort/Reset Progress`) ve `SettingsPanel` içi `RESET PROGRESS` eklendi. (Antigravity + Unity MCP)
 - 13.12.2026 · **UI Yenileme + İnteraktif L1 Öğretici + Scroll Düzeltmesi:** `Menu.unity` Warm Gallery Paper estetiğiyle yeniden tasarlandı, `?` How to Play menüye taşındı, `LevelSelectPanel` scroll (`scrollSensitivity = 45`, `Scrollbar`, `LayoutRebuilder`) ve 2 tonlu renk swatch'ları eklendi, `TutorialGuide.cs` ile L1 hayalet el öğreticisi ve drop clamp koruması eklendi. (Gemini Pro UI + Claude Opus + Antigravity Unity MCP)
