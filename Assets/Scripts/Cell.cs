@@ -25,6 +25,7 @@ public class Cell : MonoBehaviour
     private Tween moveAnimation;
     private Tween hintColorTween;
     private Tween hintDotTween;
+    private Tween winTween;
 
     private Vector3 _lockDotBaseScale;
     private bool _lockDotBaseScaleCached;
@@ -63,6 +64,7 @@ public class Cell : MonoBehaviour
     {
         Color = color;
         hintColorTween?.Kill();
+        winTween?.Kill();
         _bgSprite.color = Color;
         if (_lockDotRenderer != null)
         {
@@ -76,7 +78,7 @@ public class Cell : MonoBehaviour
                 float luminance = 0.2126f * color.r + 0.7152f * color.g + 0.0722f * color.b;
                 _lockDotRenderer.color = luminance > 0.55f
                     ? new Color(0.004f, 0.086f, 0.118f, 0.75f)
-                    : new Color(1f, 1f, 1f, 0.85f);
+                    : new Color(1f, 1f, 1f, 0.85f); // alfa da sıfırlanır (kutlama solması sonrası)
             }
         }
         SetSortingOrder(BACK);
@@ -91,16 +93,49 @@ public class Cell : MonoBehaviour
         startAnimation.Play();
     }
 
-    public void GameFinished()
+    // Kazanma dalgası: ölçek vurgusu + parlama. Gecikme çağıran tarafından hesaplanır.
+    public void PlayWinWave(float delay)
     {
+        hintColorTween?.Kill();
+        winTween?.Kill();
         transform.localScale = Vector3.one;
-        float delay = (Position.x + Position.y) * _startScaleDelay;
-        startAnimation?.Kill();
-        startAnimation = transform.DOScale(0.5f, _startScaleTime).SetLink(gameObject);
-        startAnimation.SetLoops(2, LoopType.Yoyo);
-        startAnimation.SetEase(Ease.InOutExpo);
-        startAnimation.SetDelay(0.5f + delay);
-        startAnimation.Play();
+        bool hasBg = _bgSprite != null;
+        if (hasBg) _bgSprite.color = Color;
+
+        float half = WinCelebrationTiming.CellPulse * 0.5f;
+
+        Sequence seq = DOTween.Sequence();
+        seq.Insert(0f, transform.DOScale(1.08f, half).SetEase(Ease.OutSine));
+        seq.Insert(half, transform.DOScale(1f, half).SetEase(Ease.InSine));
+        if (hasBg)
+        {
+            UnityEngine.Color shimmer = UnityEngine.Color.Lerp(Color, UnityEngine.Color.white, 0.30f);
+            shimmer.a = Color.a;
+            seq.Insert(0f, _bgSprite.DOColor(shimmer, half).SetEase(Ease.OutSine));
+            seq.Insert(half, _bgSprite.DOColor(Color, half).SetEase(Ease.InSine));
+        }
+        seq.SetDelay(delay);
+        seq.SetLink(gameObject);
+        seq.OnComplete(() =>
+        {
+            if (_bgSprite != null) _bgSprite.color = Color;
+            transform.localScale = Vector3.one;
+        });
+        winTween = seq;
+        seq.Play();
+    }
+
+    // Kilit noktasını (level veya ipucu kilidi) söndürüp gizler.
+    public void HideLockDot(float duration)
+    {
+        if (_lockDotRenderer == null || !_lockDotRenderer.gameObject.activeSelf) return;
+
+        hintDotTween?.Kill();
+        GameObject dot = _lockDotRenderer.gameObject;
+        hintDotTween = _lockDotRenderer.DOFade(0f, duration)
+            .SetLink(gameObject)
+            .OnComplete(() => dot.SetActive(false));
+        hintDotTween.Play();
     }
 
     public void AnimateStartPosition()

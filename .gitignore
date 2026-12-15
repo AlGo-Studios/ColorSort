@@ -112,3 +112,6 @@ InitTestScene*.unity*
 # Android imza anahtarlari repoya girmez
 *.keystore
 *.jks
+
+# Android build sirasinda uretilen Gradle sablon yedekleri
+Assets/Plugins/Android/*.gradle.backup*

@@ -27,6 +27,8 @@ public class GameManager : MonoBehaviour
     [SerializeField] private GameObject _pausePanel;
     [SerializeField] private GameObject _losePanel;
     [SerializeField] private GameObject _winPanel;
+    [SerializeField, Tooltip("WinPanel üzerindeki CanvasGroup")] private CanvasGroup _winPanelGroup;
+    [SerializeField] private WinConfetti _winConfetti;
     [SerializeField] private TMP_Text _winMovesText;
     [SerializeField] private TMP_Text _winBestText;
     [SerializeField] private GameObject _pauseButton;
@@ -49,6 +51,10 @@ public class GameManager : MonoBehaviour
     private bool hasGameStarted;
     private bool hasGameFinished;
     private bool isPaused;
+    private bool isCelebrating; // kazanma kutlaması sürüyor: Back ve butonlar yutulur
+    private Sequence winSequence;
+    private Tween winPanelFade;
+    private bool winPanelOpened; // OpenWinPanel/OpenWinPanelNow bir kez çalışır
     private bool isLeaving; // sahneden ayrılma başladı (PrepareToLeave): Back tuşu yutulur
     private bool canMove;
     private bool canStartClicking;
@@ -614,34 +620,120 @@ public class GameManager : MonoBehaviour
         tutorialActive = false;
         SoundFeedback.PlayWin();
 
+        isCelebrating = true;
+        for (int i = 0; i < Rows; i++)
+        {
+            for (int j = 0; j < Cols; j++)
+            {
+                cells[i, j].HideLockDot(WinCelebrationTiming.LockDotFade);
+                cells[i, j].PlayWinWave(WinCelebrationTiming.WaveStart
+                    + WinCelebrationTiming.CellDelay(i, j, Rows, Cols));
+            }
+        }
+
+        winPanelOpened = false;
+        winSequence?.Kill();
+        winSequence = DOTween.Sequence();
+        winSequence.InsertCallback(WinCelebrationTiming.ConfettiAt, PlayWinConfetti);
+        winSequence.InsertCallback(WinCelebrationTiming.PanelFadeStart, OpenWinPanel);
+        winSequence.SetLink(gameObject);
+        winSequence.OnKill(OnWinSequenceKilled);
+        winSequence.Play();
+    }
+
+    private void PlayWinConfetti()
+    {
+        if (_winConfetti == null || _currentlevelData == null) return;
+        _winConfetti.Burst(
+            new Vector3((Cols - 1) * 0.5f, (Rows - 1) * 0.5f, 0f),
+            new Vector2(Cols, Rows),
+            _currentlevelData.TopLeftColor, _currentlevelData.TopRightColor,
+            _currentlevelData.BottomLeftColor, _currentlevelData.BottomRightColor);
+    }
+
+    private void SetWinTexts()
+    {
+        if (_winMovesText != null) _winMovesText.text = isTutorialLevel ? "TUTORIAL COMPLETE" : $"MOVES: {moveNum}";
+        if (_winBestText != null) _winBestText.text = isTutorialLevel ? "READY FOR LEVEL 1" : $"BEST: {bestNum}";
+    }
+
+    private void OpenWinPanel()
+    {
+        if (winPanelOpened) return;
+        winPanelOpened = true;
+
         if (_winPanel != null)
         {
-            if (_winMovesText != null) _winMovesText.text = isTutorialLevel ? "TUTORIAL COMPLETE" : $"MOVES: {moveNum}";
-            if (_winBestText != null) _winBestText.text = isTutorialLevel ? "READY FOR LEVEL 1" : $"BEST: {bestNum}";
+            SetWinTexts();
+
+            if (_winPanelGroup != null)
+            {
+                // Önce şeffaf yap, sonra aç: tek karelik parlama olmasın.
+                _winPanelGroup.alpha = 0f;
+                _winPanelGroup.interactable = false;
+                _winPanelGroup.blocksRaycasts = false;
+                _winPanel.SetActive(true);
+                winPanelFade = _winPanelGroup.DOFade(1f, WinCelebrationTiming.PanelFadeDuration)
+                    .SetLink(gameObject)
+                    .OnComplete(FinishCelebration)
+                    .OnKill(FinishCelebration);
+                winPanelFade.Play();
+            }
+            else
+            {
+                _winPanel.SetActive(true);
+                isCelebrating = false;
+            }
+        }
+        else
+        {
+            if (_nextButtonTransform != null)
+            {
+                _nextButtonTransform.gameObject.SetActive(true);
+                playNextTween = _nextButtonTransform
+                    .DOScale(1.1f, 1f)
+                    .SetEase(Ease.Linear)
+                    .SetLoops(-1, LoopType.Yoyo)
+                    .SetLink(gameObject);
+                playNextTween.Play();
+            }
+            isCelebrating = false;
+        }
+    }
+
+    // Fade bitti veya öldürüldü: panel tam görünür ve etkileşimli olur. Birden çok çağrı güvenli.
+    private void FinishCelebration()
+    {
+        if (isLeaving) return;
+        isCelebrating = false;
+        if (_winPanelGroup != null && _winPanel != null && _winPanel.activeSelf)
+        {
+            _winPanelGroup.alpha = 1f;
+            _winPanelGroup.interactable = true;
+            _winPanelGroup.blocksRaycasts = true;
+        }
+    }
+
+    // Dizi panel açılmadan öldürüldüyse paneli fadesiz aç. Normal tamamlanmada panel açıktır, fade kendi kapanışını yapar.
+    private void OnWinSequenceKilled()
+    {
+        if (isLeaving || winPanelOpened) return;
+        winPanelOpened = true;
+        if (_winPanel != null)
+        {
+            SetWinTexts();
             _winPanel.SetActive(true);
         }
         else if (_nextButtonTransform != null)
         {
             _nextButtonTransform.gameObject.SetActive(true);
-            playNextTween = _nextButtonTransform
-                .DOScale(1.1f, 1f)
-                .SetEase(Ease.Linear)
-                .SetLoops(-1, LoopType.Yoyo)
-                .SetLink(gameObject);
-            playNextTween.Play();
         }
-
-        for (int i = 0; i < Rows; i++)
-        {
-            for (int j = 0; j < Cols; j++)
-            {
-                cells[i, j].GameFinished();
-            }
-        }
+        FinishCelebration();
     }
 
     public void ClickedNextButton()
     {
+        if (isCelebrating) return;
         if (IsAnyCellStartTweenPlaying()) return;
 
         PrepareToLeave();
@@ -650,6 +742,7 @@ public class GameManager : MonoBehaviour
 
     public void ReplayAfterWin()
     {
+        if (isCelebrating) return;
         if (IsAnyCellStartTweenPlaying()) return;
 
         LevelProgress.SelectLevel(levelNum);
@@ -750,6 +843,7 @@ public class GameManager : MonoBehaviour
     public bool TryHandleBack()
     {
         if (isLeaving) return true; // sahne geçişi sürüyor: yeni bir geçiş başlatma
+        if (isCelebrating) return true; // kutlama sürüyor: Back yutulur
 
         if (adOfferOpen)
         {
@@ -807,6 +901,7 @@ public class GameManager : MonoBehaviour
 
     public void ReturnToMenu()
     {
+        if (isCelebrating) return;
         PrepareToLeave();
         SceneLoader.LoadMenu();
     }
@@ -816,6 +911,8 @@ public class GameManager : MonoBehaviour
         if (adOfferOpen) CloseAdOffer();
         isLeaving = true;
         isPaused = true;
+        isCelebrating = false;
+        if (_winConfetti != null) _winConfetti.Clear();
         DOTween.KillAll();
     }
 }
