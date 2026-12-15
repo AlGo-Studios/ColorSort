@@ -12,8 +12,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 5500d0e99205545cc996024209f529c6, type: 3}
   m_Name: AdsConfig
   m_EditorClassIdentifier: Assembly-CSharp::AdsConfig
-  releaseAndroidAppId: 
-  releaseAndroidRewardedId: 
+  releaseAndroidAppId: ca-app-pub-9186966381580995~4534764383
+  releaseAndroidRewardedId: ca-app-pub-9186966381580995/7962185148
   releaseIosAppId: 
   releaseIosRewardedId: 
   maxAdsPerDay: 3
