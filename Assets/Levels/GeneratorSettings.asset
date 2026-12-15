@@ -35,11 +35,11 @@ MonoBehaviour:
     CriticalStart: 0
     CriticalEnd: 0
   - Size: 4
-    Pattern: 1
+    Pattern: 4
     NeighborKind: 0
     MaxCornerNeighbors: 0
     UseEquation: 0
-    CriticalStart: 2
+    CriticalStart: 0
     CriticalEnd: 0
   - Size: 5
     Pattern: 4

@@ -569,7 +569,7 @@ public static class GeneratorSelfTest
         int[,] spec =
         {
             { 1, 0, 0, 0, 9 },   { 5, 0, 0, 0, 9 },
-            { 6, 4, 0, 2, 10 },  { 10, 4, 0, 0, 12 }, { 20, 4, 0, 0, 12 },
+            { 6, 2, 0, 0, 14 },  { 10, 2, 0, 0, 14 }, { 20, 2, 0, 0, 14 },
             { 21, 2, 0, 0, 23 }, { 45, 2, 0, 0, 23 },
             { 46, 4, 4, 4, 24 }, { 65, 4, 0, 0, 32 },
             { 66, 5, 7, 4, 33 }, { 85, 5, 0, 0, 44 },
@@ -582,6 +582,20 @@ public static class GeneratorSelfTest
             if (p.Fixed != spec[i, 1] || p.CornerNeighbors != spec[i, 2] || p.Critical != spec[i, 3] || p.Free != spec[i, 4])
                 errors.Add($"Spec L{lv}: sabit {p.Fixed} köşe yakını {p.CornerNeighbors} kritik {p.Critical} serbest {p.Free} != " +
                            $"sabit {spec[i, 1]} köşe yakını {spec[i, 2]} kritik {spec[i, 3]} serbest {spec[i, 4]}.");
+        }
+
+        // Her 4x4 level (L6–L20): sabit 2, köşe yakını 0, kritik 0, serbest 14; yalnızca (3,0) ve (0,3) kilitli.
+        var topLeft4 = new Vector2Int(3, 0);
+        var bottomRight4 = new Vector2Int(0, 3);
+        for (int lv = 6; lv <= 20; lv++)
+        {
+            var plan4 = ColorSortGenerator.GetLockPlan(lv, d);
+            if (plan4.Fixed != 2 || plan4.CornerNeighbors != 0 || plan4.Critical != 0 || plan4.Free != 14)
+                errors.Add($"Spec 4x4 L{lv}: sabit {plan4.Fixed}, köşe yakını {plan4.CornerNeighbors}, kritik {plan4.Critical}, serbest {plan4.Free} != sabit 2, köşe yakını 0, kritik 0, serbest 14.");
+
+            var locked4 = ColorSortGenerator.PickLockedCells(4, lv, d);
+            if (locked4.Count != 2 || !locked4.Contains(topLeft4) || !locked4.Contains(bottomRight4))
+                errors.Add($"Spec 4x4 L{lv}: yalnızca (3,0) ve (0,3) kilitli olmalı. Bulunan=[{string.Join(", ", locked4)}].");
         }
 
         // Her 5x5 level (L21–L45): sabit 2, köşe yakını 0, kritik 0, serbest 23; yalnızca (4,0) ve (0,4) kilitli.

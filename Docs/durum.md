@@ -110,10 +110,10 @@ Kural: renk/level tarafında artık ince ayar yapılmaz; yalnızca oyunu bozan s
 
 ## Level sistemi kararları (özet)
 - **Boyut tablosu:** 3×3 L1–5 · 4×4 L6–20 · 5×5 L21–45 · 6×6 L46–65 · 7×7 L66–85 · 8×8 L86–100.
-- **Sabit kilit desenleri:** 3×3 kilitsiz · 4×4 4 köşe · 5×5 yalnızca 2 çapraz köşe (görsel sol üst + sağ alt; 14.12.2026) · 6×6 köşeler · 7×7 köşeler + orta · 8×8 köşeler + (3,3)+(4,4).
+- **Sabit kilit desenleri:** 3×3 kilitsiz · 4×4 ve 5×5 yalnızca 2 çapraz köşe (görsel sol üst + sağ alt; 5×5 14.12.2026, 4×4 15.12.2026) · 6×6 köşeler · 7×7 köşeler + orta · 8×8 köşeler + (3,3)+(4,4).
 - **Köşe yakını kilitler** zorlukla azalır (5×5/6×6 çapraz komşu, en fazla 4; 7×7/8×8 yatay+dikey, en fazla 8; 180° simetrik, K tek olabilir).
 - **Kilit denklemi (6×6+; 5×5 artık P2 F23 sabit):** `A = N² − P`, `F = round(A·(s + (1−s)·t))`, `E = A − F`, `C = round(E·k)`, `K = E − C`; `s = 0.75`, `k = 0.4`. F hiç azalmaz.
-- Bant başı: 5×5 L21–45 **P2 K0 C0 F23** (eskiden L21 P5 K3 C2 F15) · 7×7 L66 **P5 K7 C4 F33**. **4×4:** kritik `round(lerp(2, 0, t))`, köşe yakını yok; L10–16 C0.
+- Bant başı: 5×5 L21–45 **P2 K0 C0 F23** (eskiden L21 P5 K3 C2 F15) · 7×7 L66 **P5 K7 C4 F33**. **4×4 L6–20 P2 K0 C0 F14** (eskiden 4 köşe + kritik 2 → 0: L6–9 F10, L10–20 F12).
 - En az 2 serbest hücre. Shuffle rastgele. Best skoru level numarasına göre. Arka plan açık nötr (seed'e göre hafif ton).
 - Seed: hash(baseSeed, levelIndex, RerollOffset). Save: Level_001..100 (`Assets/Levels`), GUID korunur. RerollOffset: yalnızca L87 = 9.
 - **CONTINUE ve level seçmedeki koyu kart** tek kaynaktan gelir: `LevelProgress.GetContinueLevel` = en yüksek açık level; son level de tamamlanmışsa (sarma sonrası) `CurrentLevel`. (14.12.2026 kararı)
@@ -134,11 +134,13 @@ Kural: renk/level tarafında artık ince ayar yapılmaz; yalnızca oyunu bozan s
 - Görsel inceleme: palet canlı ve çeşitli; zeytin/haki tonlar (ör. L58) biraz donuk ama kabul.
 
 ## Açık sorunlar
-- 5×5 zorluk sıçraması: L20 (4×4) 12 serbest hücre → L21–45 23 (L46 24). Bilinçli karar, oyun testinde değerlendirilecek.
+- Serbest hücre eğrisi: L1–5 (3×3) 9 → L6–20 (4×4) 14 → L21–45 (5×5) 23 → L46 24. 4×4 iki çapraz köşeye geçince (15.12.2026) 4×4→5×5 sıçraması 12→23'ten 14→23'e indi; 3×3→4×4 geçişi 9→10'dan 9→14'e çıktı. Oyun testinde değerlendirilecek.
 
 ## Değişiklik günlüğü
 Yeni satır en üste. Biçim: `tarih · ne oldu · (kaynak)`.
 
+- 15.12.2026 · **4×4 kilitleri 5×5 ile aynı:** L6–L20 yalnızca 2 çapraz köşe (sol üst `(3,0)` + sağ alt `(0,3)`), kritik kilit yok, 14 serbest hücre. `GeneratorSettings` (kod varsayılanı + asset) `DiagonalCorners`, kritik 0 → 0; L6–L20 yeniden üretildi (seed, renk ve çözüm aynı; yalnızca `LockedCells` ve `Difficulty` değişti; GUID korundu). `GeneratorSelfTest` spec'leri ve 4×4 döngüsü, `HintSelfTest`'e 4×4 testi. GeneratorSelfTest 0 hata, HintSelfTest geçti. (Claude Code; review: Antigravity neon-xhigh)
+- 15.12.2026 · **Kazanma kutlaması:** kilit noktası solması, sol üstten sağ alta diyagonal dalga + parıltı, level köşe renklerinden konfeti, ~0.93 sn sonra win paneli fade-in; kutlama sırasında Back/menü/next/replay korunur (`589c893`). (Claude Code + Claude alt-ajanı + Antigravity)
 - 15.12.2026 · **URP geçişi:** Built-in RP → URP 17.6.0, 2D Renderer (`Assets/Settings/URP-Asset.asset`, `URP-2D-Renderer.asset`); Graphics ve 6 Quality seviyesi URP'ye atandı. `Cell.prefab` (Cell, LockDot) ve `Gameplay.unity` (RingA, RingB, Hand) SpriteRenderer'ları Sprites-Default → Sprite-Unlit-Default. Post-processing kapalı, varsayılan Volume profili boş, renk uzayı Gamma (Oklab renkleri değişmez). Özel shader yok; pembe materyal 0, Console 0 hata. Not: Built-in'de bir Quality seviyesinde açık olan 2x MSAA, URP Asset'te kapalı. (Claude Code)
 - 14.12.2026 · **Play Store Faz 3:** AdMob ödüllü reklam + UMP + günlük 3 reklam sınırı, `+1 HINT` paneli, `PRIVACY OPTIONS`, AI DLL'leri build dışı; cihazda UMP kilitlenmesi bulunup düzeltildi (`51a060a`, `7331d88`, `3943938`, `c6cbf8c`). (Claude Code + Claude alt-ajanları + Antigravity)
 - 14.12.2026 · **Play Store Faz 2:** `CloudSaveData` + `Merge`, GPGS v2.3.0 + EDM4U, `PlayGamesService`, Ayarlar Google Play satırı (`f861c80`, `1ba932d`, `29a7c93`, `0a14607`). (Claude Code + Claude alt-ajanları + Antigravity)

@@ -21,6 +21,7 @@ public static class HintSelfTest
         try
         {
             Test3x3AllSymmetries();
+            Test4x4TwoCorners();
             Test5x5TwoCorners();
             Test5x5ExtraLock();
             TestRectangular();
@@ -52,6 +53,32 @@ public static class HintSelfTest
         }
         Check("1 3x3 kilitsiz 8 yönelim", BoardSymmetry.ValidOrientations(correct, NoLocks).Count == 8,
             $"bulunan {BoardSymmetry.ValidOrientations(correct, NoLocks).Count}");
+    }
+
+    private static void Test4x4TwoCorners()
+    {
+        var correct = LoadCorrect(6, out Level level6);
+        if (correct == null) return;
+        var locks = new HashSet<Vector2Int> { new Vector2Int(3, 0), new Vector2Int(0, 3) };
+        Func<int, int, bool> isLocked = (r, c) => locks.Contains(new Vector2Int(r, c));
+
+        // Diskteki asset de aynı iki köşeyi taşımalı.
+        bool assetLocks = level6.LockedCells != null && level6.LockedCells.Count == 2
+            && level6.LockedCells.Contains(new Vector2Int(3, 0)) && level6.LockedCells.Contains(new Vector2Int(0, 3));
+        Check("2b 4x4 Level_006 LockedCells = {(3,0), (0,3)}", assetLocks,
+            "bulunan " + (level6.LockedCells == null ? "null" : string.Join(",", level6.LockedCells)));
+
+        var valid = BoardSymmetry.ValidOrientations(correct, isLocked);
+        Check("2b 4x4 geçerli yönelimler {Identity, AntiTranspose}",
+            valid.Count == 2 && valid[0] == BoardSym.Identity && valid[1] == BoardSym.AntiTranspose,
+            "bulunan " + string.Join(",", valid));
+        Check("2b 4x4 identity çözülmüş", BoardSymmetry.IsSolvedAny(Copy(correct), correct, isLocked), "");
+        Check("2b 4x4 AntiTranspose çözülmüş",
+            BoardSymmetry.IsSolvedAny(Apply(BoardSym.AntiTranspose, correct), correct, isLocked), "");
+        Check("2b 4x4 Transpose çözülmemiş",
+            !BoardSymmetry.IsSolvedAny(ApplyKeepingLocks(BoardSym.Transpose, correct, isLocked), correct, isLocked), "");
+        Check("2b 4x4 Rot180 çözülmemiş",
+            !BoardSymmetry.IsSolvedAny(ApplyKeepingLocks(BoardSym.Rot180, correct, isLocked), correct, isLocked), "");
     }
 
     private static void Test5x5TwoCorners()

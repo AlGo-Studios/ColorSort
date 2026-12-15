@@ -69,7 +69,7 @@ Akış (`LevelGenerator.unity`, stage=8, canGeneratorOnce=false):
 
 | Konu | Karar |
 |---|---|
-| Köşeler | **3x3'te kilit yok**; 4x4 ve üstünde 4 köşe her zaman kilitli (bkz. Kilit sistemi) |
+| Köşeler | **3x3'te kilit yok**; 4x4 ve 5x5'te yalnızca 2 çapraz köşe (sol üst + sağ alt), 6x6 ve üstünde 4 köşe her zaman kilitli (bkz. Kilit sistemi) |
 | Eşikler | `GeneratorSettings` ScriptableObject asset'i (`Assets/Levels/GeneratorSettings.asset`), Inspector'dan ayarlanır |
 | Shuffle | Her oynayışta rastgele; **mevcut kod değişmez** |
 | Best | Oynanan level numarası başına (`"Best"+levelNum`); **değişmez** |
@@ -78,7 +78,7 @@ Akış (`LevelGenerator.unity`, stage=8, canGeneratorOnce=false):
 | Arka plan | Yalnızca **açık nötr**; HUD'a dokunulmaz |
 | Reroll | `Level.RerollOffset` alanında saklanır; Generate All mevcut offset'leri okur |
 | Grid şekli | Hep **kare** (3x3 … 8x8) |
-| Zorluk | **Sade:** boyut tablosu + kilit sistemi (sabit desen + 5x5 ve üstünde serbest hücre oranı denklemi) + tek kontrast parametresi. Testere dişi yok. Rastgele kilit deseni yok. Difficulty yalnızca bilgi olarak kaydedilir |
+| Zorluk | **Sade:** boyut tablosu + kilit sistemi (sabit desen + 6x6 ve üstünde serbest hücre oranı denklemi) + tek kontrast parametresi. Testere dişi yok. Rastgele kilit deseni yok. Difficulty yalnızca bilgi olarak kaydedilir |
 | Kilit sistemi | Aşağıdaki **Kilit sistemi** bölümü. `lockRatio` ve rastgele/simetrik ek desen **kaldırıldı** |
 | Renk | Aşağıdaki **Renk** bölümü. Karışım **Oklab**'da (`Level.GradientColor`); bir eksen açıklık, diğer eksen sınırlı ton kayması |
 | Üretici yeri | `Assets/Scripts/Generator/` (runtime assembly) — sahnedeki script çekirdeği çağırabilsin diye. AssetDatabase kodu `#if UNITY_EDITOR` içinde |
@@ -104,7 +104,7 @@ Koordinatlar `(row, col)`, row 0 = alt satır. Bant ilerlemesi `t = (L − bantB
    | Boyut | Desen |
    |---|---|
    | 3x3 | kilit yok |
-   | 4x4 | 4 köşe |
+   | 4x4 | yalnızca 2 çapraz köşe: görsel sol üst `(3,0)` + sağ alt `(0,3)` (`DiagonalCorners`; 15.12.2026) |
    | 5x5 | yalnızca 2 çapraz köşe: görsel sol üst `(4,0)` + sağ alt `(0,4)` (`DiagonalCorners`; 14.12.2026) |
    | 6x6 | 4 köşe |
    | 7x7 | 4 köşe + orta hücre |
@@ -112,8 +112,8 @@ Koordinatlar `(row, col)`, row 0 = alt satır. Bant ilerlemesi `t = (L − bantB
 
 2. **3x3 ve 4x4** (denklem yok, eski kural):
    - 3x3: kilit yok.
-   - 4x4: 4 köşe + kritik kilit 2 → 0 (`round(lerp(2, 0, t))`), köşe yakını yok. Kritik sayısı 1 çıkan level'larda (L10–16)
-     tek sayı kuralı uygulanır: 4x4'te köşe yakını kapasitesi 0 → o hücre serbest kalır (C 0, F 12).
+   - 4x4 (15.12.2026): yalnızca 2 çapraz köşe kilitli, köşe yakını ve kritik kilit yok (P2 K0 C0 F14, L6–20 sabit).
+     5x5 ile aynı anti-transpoze simetrisi geçerlidir. Önceki kural (tarihsel): 4 köşe + kritik kilit 2 → 0 (L6–9 F10, L10–20 F12).
 
    - 5x5 (14.12.2026): yalnızca 2 çapraz köşe kilitli, denklem kapalı, köşe yakını ve kritik kilit yok (P2 K0 C0 F23, L21–45 sabit).
      Bu iki köşe tahtayı anti-transpoze (sol üst–sağ alt köşegenine göre yansıma) karşı simetrik bıraktığı için ikinci bir görsel çözüm
@@ -136,7 +136,7 @@ Koordinatlar `(row, col)`, row 0 = alt satır. Bant ilerlemesi `t = (L − bantB
    - Bant başında (t = 0) F = %75·A, bant sonunda (t = 1) F = A (yalnızca sabit desen kilitli).
    - Bant başı değerleri (varsayılan): 5x5 L21 K3 C2 F15 · 6x6 L46 K4 C4 F24 · 7x7 L66 K7 C4 F33 · 8x8 L86 K8 C6 F44.
      5x5'te K L21–32 boyunca 3, L33–37 0, L38–42 1, L43'ten itibaren 0.
-   - F bant içinde ve bant geçişlerinde **hiç azalmaz** (L20 4x4: 12 → L21: 23 (eskiden 15); L45: 20 → L46: 24; L65: 32 → L66: 33; L85: 44 → L86: 44). Self-test kontrol eder.
+   - F bant içinde ve bant geçişlerinde **hiç azalmaz** (L5 3x3: 9 → L6 4x4: 14 (eskiden 10); L20 4x4: 14 (eskiden 12) → L21: 23 (eskiden 15); L45: 23 (eskiden 20) → L46: 24; L65: 32 → L66: 33; L85: 44 → L86: 44). Self-test kontrol eder.
    - `s` (`FreeRatioStart`) ve `k` (`CriticalShare`) `GeneratorSettings`'ten ayarlanır.
 
    **Köşe yakını yerleşimi** (K tane, 180° dönme simetrik çiftler halinde, sabit sıra):
@@ -150,7 +150,7 @@ Koordinatlar `(row, col)`, row 0 = alt satır. Bant ilerlemesi `t = (L − bantB
      Kuralı sağlayan aday yoksa kural gözetilmeden en uzak hücre seçilir; self-test bunu uyarı olarak raporlar.
    - Eşitlikte row-major sırada ilk hücre.
 
-- Desen tipi, köşe yakını tipi/maksimumu ve 4x4 kritik sayıları `GeneratorSettings.LockRules` tablosundan (boyut başına bir satır) ayarlanır.
+- Desen tipi, köşe yakını tipi/maksimumu ve denklemsiz boyutların kritik sayıları (şu an hepsi 0) `GeneratorSettings.LockRules` tablosundan (boyut başına bir satır) ayarlanır.
 - **En az 2 serbest hücre** garantisi: toplam kilit `Row*Col − 2`'yi aşmaz.
 
 ### Renk
@@ -186,7 +186,7 @@ Koordinatlar `(row, col)`, row 0 = alt satır. Bant ilerlemesi `t = (L − bantB
      `levelNum > Levels.Count` → `WrapAfterLast` ise `((levelNum - 1) % Count)`, değilse son level.
 3. **`Assets/Scripts/Generator/GeneratorSettings.cs`** (yeni ScriptableObject)
    - Boyut tablosu (varsayılan: L1–5 3x3, L6–20 4x4, L21–45 5x5, L46–65 6x6, L66–85 7x7, L86–100 8x8).
-   - `LockRules` (boyut başına: sabit desen, köşe yakını tipi + maksimum, denklem kullanımı, 4x4 için kritik start/end), `FreeRatioStart` (s = 0.75), `CriticalShare` (k = 0.4); bkz. Kilit sistemi.
+   - `LockRules` (boyut başına: sabit desen, köşe yakını tipi + maksimum, denklem kullanımı, denklemsiz boyutlar için kritik start/end; 15.12.2026'dan beri 4x4'te 0 → 0), `FreeRatioStart` (s = 0.75), `CriticalShare` (k = 0.4); bkz. Kilit sistemi.
    - Renk: `contrastStart/End` (100 level boyunca), açıklık/ton aralıkları (kolay/zor), `MaxHueSpan`, chroma, çamur yasağı eşikleri; bkz. Renk.
    - Doğrulama ve arka plan: `minPairwiseDeltaE`, `maxAttempts` (200; v2 Aşama 3a'da kaldırıldı, bkz. 11), açık BG aralığı.
 4. **`Assets/Scripts/Generator/ColorSortGenerator.cs`** (yeni, saf C# static sınıf; MonoBehaviour ve AssetDatabase yok)
@@ -261,7 +261,7 @@ Koordinatlar `(row, col)`, row 0 = alt satır. Bant ilerlemesi `t = (L − bantB
 - **Tam lineer değil:** Küçük grid'ler serbest hücre sayısını doğal olarak sınırlar (3x3'te en fazla 9). Hedef, 100 level boyunca
   tek bir doğru değil; her bant içinde düzgün ve **hiç azalmayan** serbest hücre artışı.
 - **Kilit denklemi, s = 0.75:** Bant başında desen dışı hücrelerin %75'i serbest; bu değer, bant geçişlerinde serbest hücre
-  sayısı azalmasın diye seçildi (L20→21: 12→15, L45→46: 20→24, L65→66: 32→33, L85→86: 44→44). **k = 0.4:** ek kilitlerin
+  sayısı azalmasın diye seçildi (L20→21: 12→15, L45→46: 20→24, L65→66: 32→33, L85→86: 44→44; 4x4/5x5 değerleri tarihsel, 4x4 ve 5x5 artık denklemsiz: L20→21 14→23, L45→46 23→24). **k = 0.4:** ek kilitlerin
   %40'ı kritik; kalanı öngörülebilir köşe yakını kilitlere gider.
 - **Sabit desenler:** Oyuncu kilitleri öngörebilsin, level'lar rastgele görünmesin; simetri de düzenli görünüm sağlar.
 - **Kritik kilit = kilitlere en uzak hücre + 180° simetrik eşi (v2, bkz. 11):** Renk v2'de her hücrenin en yakın komşu ΔE'si

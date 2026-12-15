@@ -79,7 +79,7 @@ public class GeneratorSettings : ScriptableObject
     public List<LockRule> LockRules = new List<LockRule>
     {
         new LockRule(3, FixedLockPattern.None, CornerNeighborKind.Diagonal, 0, false, 0, 0),
-        new LockRule(4, FixedLockPattern.Corners, CornerNeighborKind.Diagonal, 0, false, 2, 0),
+        new LockRule(4, FixedLockPattern.DiagonalCorners, CornerNeighborKind.Diagonal, 0, false, 0, 0),
         new LockRule(5, FixedLockPattern.DiagonalCorners, CornerNeighborKind.Diagonal, 0, false, 0, 0),
         new LockRule(6, FixedLockPattern.Corners, CornerNeighborKind.Diagonal, 4, true, 0, 0),
         new LockRule(7, FixedLockPattern.CornersAndCenter, CornerNeighborKind.Orthogonal, 8, true, 0, 0),
