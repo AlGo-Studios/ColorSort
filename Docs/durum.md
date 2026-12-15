@@ -1,10 +1,10 @@
 # ColorSort — Güncel Durum
 
-Son güncelleme: 14 Aralık 2026 · Ayrıntılı teknik kaynak: `Docs/LevelGenerator.md` · Genel kurallar: `Docs/genel-kurallar.md`
+Son güncelleme: 15 Aralık 2026 · Ayrıntılı teknik kaynak: `Docs/LevelGenerator.md` · Genel kurallar: `Docs/genel-kurallar.md`
 
 ## Oyun
 - 2D renk gradyanı bulmacası. Level açılınca grid **çözülmüş** halde görünür, **Play** ile kilitsiz hücreler karışır, oyuncu sürükle-bırak ile iki hücrenin yerini değiştirerek gradyanı yeniden kurar.
-- Unity 6000.6.7f1 (Unity 6.6), Built-in RP, eski Input Manager, DOTween, TMP.
+- Unity 6000.6.7f1 (Unity 6.6), URP (2D Renderer), eski Input Manager, DOTween, TMP.
 - Platformlar: **Android, iOS, Web**. Dikey (Portrait) ekran.
 - Kod: `GameManager.cs`, `Cell.cs`, `Level.cs` (ScriptableObject), `LevelList.cs`, `SafeArea.cs`, `Oklab.cs`, `Scripts/Generator/`.
 
@@ -139,6 +139,7 @@ Kural: renk/level tarafında artık ince ayar yapılmaz; yalnızca oyunu bozan s
 ## Değişiklik günlüğü
 Yeni satır en üste. Biçim: `tarih · ne oldu · (kaynak)`.
 
+- 15.12.2026 · **URP geçişi:** Built-in RP → URP 17.6.0, 2D Renderer (`Assets/Settings/URP-Asset.asset`, `URP-2D-Renderer.asset`); Graphics ve 6 Quality seviyesi URP'ye atandı. `Cell.prefab` (Cell, LockDot) ve `Gameplay.unity` (RingA, RingB, Hand) SpriteRenderer'ları Sprites-Default → Sprite-Unlit-Default. Post-processing kapalı, varsayılan Volume profili boş, renk uzayı Gamma (Oklab renkleri değişmez). Özel shader yok; pembe materyal 0, Console 0 hata. Not: Built-in'de bir Quality seviyesinde açık olan 2x MSAA, URP Asset'te kapalı. (Claude Code)
 - 14.12.2026 · **Play Store Faz 3:** AdMob ödüllü reklam + UMP + günlük 3 reklam sınırı, `+1 HINT` paneli, `PRIVACY OPTIONS`, AI DLL'leri build dışı; cihazda UMP kilitlenmesi bulunup düzeltildi (`51a060a`, `7331d88`, `3943938`, `c6cbf8c`). (Claude Code + Claude alt-ajanları + Antigravity)
 - 14.12.2026 · **Play Store Faz 2:** `CloudSaveData` + `Merge`, GPGS v2.3.0 + EDM4U, `PlayGamesService`, Ayarlar Google Play satırı (`f861c80`, `1ba932d`, `29a7c93`, `0a14607`). (Claude Code + Claude alt-ajanları + Antigravity)
 - 14.12.2026 · **Play Store Faz 1:** kimlik, Android ayarları, adaptive ikon, splash, `BackButtonRouter`, HONOR cihaz testi (`047e7b9`). (Claude Code + Antigravity)
