@@ -1,6 +1,7 @@
 # ColorSort — Güncel Durum
 
 Son güncelleme: 15 Aralık 2026 · Ayrıntılı teknik kaynak: `Docs/LevelGenerator.md` · Genel kurallar: `Docs/genel-kurallar.md`
+Teslim ve yayın rehberi: `Docs/TESLIM_REHBERI.md`
 
 ## Oyun
 - 2D renk gradyanı bulmacası. Level açılınca grid **çözülmüş** halde görünür, **Play** ile kilitsiz hücreler karışır, oyuncu sürükle-bırak ile iki hücrenin yerini değiştirerek gradyanı yeniden kurar.
